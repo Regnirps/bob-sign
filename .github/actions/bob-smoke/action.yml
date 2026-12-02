@@ -1,0 +1,25 @@
+name: BOB smoke test
+description: >-
+  Boots a BOB image against a throwaway Postgres and fails on any broken check:
+  /up, embedded Redis and Sidekiq, the /setup title, /version, and redis
+  major.minor parity with the official DocuSeal image.
+inputs:
+  image:
+    description: Image reference to test (a local tag, or repository@digest).
+    required: true
+  official-image:
+    description: Official DocuSeal image (by digest) for the redis parity check.
+    required: true
+  postgres-image:
+    description: Postgres image (by digest) for the throwaway database.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Smoke test
+      shell: bash
+      env:
+        SMOKE_IMAGE: ${{ inputs.image }}
+        OFFICIAL_IMAGE: ${{ inputs.official-image }}
+        POSTGRES_IMAGE: ${{ inputs.postgres-image }}
+      run: bash "$GITHUB_ACTION_PATH/smoke.sh"

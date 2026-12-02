@@ -1,0 +1,214 @@
+# Builds the BOB Pro image of this DocuSeal fork.
+# - build:   pull requests into bob/main. Builds the image and smoke-tests it; never
+#            logs in or pushes.
+# - publish: pushes to bob/main (and a manual run on bob/main). Pushes the image by
+#            digest, smoke-tests exactly that digest, then tags it
+#            ghcr.io/bobproai/bob-sign:sha-<commit> and reports the digest. A tag that
+#            already exists is never overwritten; its digest is smoke-tested and reported.
+# Shared steps live in .github/actions/bob-version and .github/actions/bob-smoke.
+# Tags are never pushed to this fork; upstream's Docker Hub workflow was removed.
+name: BOB image
+
+on:
+  pull_request:
+    branches: [bob/main]
+  push:
+    branches: [bob/main]
+  workflow_dispatch: {}
+
+# Nothing by default; each job states its own.
+permissions: {}
+
+env:
+  REPO: ghcr.io/bobproai/bob-sign
+  IMAGE: ghcr.io/bobproai/bob-sign:sha-${{ github.sha }}
+  # Official DocuSeal 3.4.0 image (the current production image and the rollback target).
+  OFFICIAL_IMAGE: docuseal/docuseal@sha256:b664cc84014f607f090140973f2e082cc551954d42f6f17e07fdd54dee6fdc08
+  # Database for the smoke test (postgres:18 = 18.7 on 2026-12-02; ci.yml also uses 18).
+  POSTGRES_IMAGE: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+
+jobs:
+  build:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    concurrency:
+      group: bob-image-build-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Version
+        uses: ./.github/actions/bob-version
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE }}
+
+      - name: Smoke test
+        uses: ./.github/actions/bob-smoke
+        with:
+          image: ${{ env.IMAGE }}
+          official-image: ${{ env.OFFICIAL_IMAGE }}
+          postgres-image: ${{ env.POSTGRES_IMAGE }}
+
+  publish:
+    if: github.ref == 'refs/heads/bob/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    # One publish per commit at a time, so each commit gets exactly one digest.
+    concurrency:
+      group: bob-image-publish-${{ github.sha }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Version
+        uses: ./.github/actions/bob-version
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # If sha-<commit> already exists (a re-run), it is never overwritten: its digest
+      # is pulled, smoke-tested again and reported.
+      - name: Look for an existing image for this commit
+        id: existing
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          token="$(printf 'user = "%s:%s"\n' "$GITHUB_ACTOR" "$GH_TOKEN" \
+            | curl -fsS -K - "https://ghcr.io/token?service=ghcr.io&scope=repository:bobproai/bob-sign:pull,push" \
+            | jq -r '.token')"
+          [ -n "$token" ] && [ "$token" != "null" ] || { echo "::error::No GHCR token"; exit 1; }
+          echo "::add-mask::$token"
+          accept='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json'
+          code="$(printf 'header = "Authorization: Bearer %s"\n' "$token" \
+            | curl -sS -K - -I -o "$RUNNER_TEMP/existing.h" -w '%{http_code}' -H "Accept: $accept" \
+                "https://ghcr.io/v2/bobproai/bob-sign/manifests/sha-$GITHUB_SHA")"
+          case "$code" in
+            200)
+              digest="$(grep -i '^docker-content-digest:' "$RUNNER_TEMP/existing.h" | tail -n 1 | cut -d' ' -f2 | tr -d '\r')"
+              echo "sha-$GITHUB_SHA already exists at $digest; it is not pushed again."
+              echo "found=true" >> "$GITHUB_OUTPUT"
+              echo "digest=$digest" >> "$GITHUB_OUTPUT"
+              ;;
+            404)
+              echo "sha-$GITHUB_SHA does not exist yet."
+              echo "found=false" >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              echo "::error::GHCR answered HTTP $code when looking for sha-$GITHUB_SHA"
+              exit 1
+              ;;
+          esac
+
+      # The only push: by digest, with no tag yet.
+      - name: Push by digest
+        id: push
+        if: steps.existing.outputs.found == 'false'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          outputs: type=image,name=${{ env.REPO }},push-by-digest=true,name-canonical=true,push=true
+
+      # The digest to test and report: the existing one (re-run) or the one just pushed.
+      - name: Choose digest
+        id: digest
+        shell: bash
+        env:
+          FOUND: ${{ steps.existing.outputs.found }}
+          EXISTING: ${{ steps.existing.outputs.digest }}
+          PUSHED: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if [ "$FOUND" = "true" ]; then digest="$EXISTING"; else digest="$PUSHED"; fi
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::No image digest"; exit 1; }
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Pull the digest
+        shell: bash
+        env:
+          DIGEST: ${{ steps.digest.outputs.digest }}
+        run: docker pull --platform linux/amd64 "$REPO@$DIGEST"
+
+      - name: Smoke test the digest
+        uses: ./.github/actions/bob-smoke
+        with:
+          image: ${{ env.REPO }}@${{ steps.digest.outputs.digest }}
+          official-image: ${{ env.OFFICIAL_IMAGE }}
+          postgres-image: ${{ env.POSTGRES_IMAGE }}
+
+      # Tag the tested digest by copying its manifest bytes unchanged, then read the tag back.
+      - name: Tag the tested digest
+        if: steps.existing.outputs.found == 'false'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          token="$(printf 'user = "%s:%s"\n' "$GITHUB_ACTOR" "$GH_TOKEN" \
+            | curl -fsS -K - "https://ghcr.io/token?service=ghcr.io&scope=repository:bobproai/bob-sign:pull,push" \
+            | jq -r '.token')"
+          [ -n "$token" ] && [ "$token" != "null" ] || { echo "::error::No GHCR token"; exit 1; }
+          echo "::add-mask::$token"
+          reg() { printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -fsS -K - "$@"; }
+          base="https://ghcr.io/v2/bobproai/bob-sign/manifests"
+          accept='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json'
+          m="$RUNNER_TEMP/manifest"
+          reg -H "Accept: $accept" -D "$m.h" -o "$m.body" "$base/$DIGEST"
+          [ "sha256:$(sha256sum < "$m.body" | cut -d' ' -f1)" = "$DIGEST" ] || { echo "::error::Manifest bytes do not match $DIGEST"; exit 1; }
+          type="$(grep -i '^content-type:' "$m.h" | tail -n 1 | cut -d' ' -f2 | tr -d '\r')"
+          reg -X PUT -H "Content-Type: $type" --data-binary "@$m.body" -o /dev/null "$base/sha-$GITHUB_SHA"
+          reg -I -H "Accept: $accept" -D "$m.tag.h" -o /dev/null "$base/sha-$GITHUB_SHA"
+          tagged="$(grep -i '^docker-content-digest:' "$m.tag.h" | tail -n 1 | cut -d' ' -f2 | tr -d '\r')"
+          [ "$tagged" = "$DIGEST" ] || { echo "::error::sha-$GITHUB_SHA points to $tagged, expected $DIGEST"; exit 1; }
+          echo "Tagged sha-$GITHUB_SHA -> $DIGEST"
+
+      - name: Report digest
+        shell: bash
+        env:
+          FOUND: ${{ steps.existing.outputs.found }}
+          DIGEST: ${{ steps.digest.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if [ "$FOUND" = "true" ]; then note="already published, push skipped, smoke-tested again"; else note="pushed and smoke-tested in this run"; fi
+          echo "BOB_IMAGE=$IMAGE"
+          echo "BOB_IMAGE_DIGEST=$DIGEST"
+          echo "BOB_COMMIT=$GITHUB_SHA"
+          {
+            echo "### Published image ($note)"
+            echo "- BOB_IMAGE=\`$IMAGE\`"
+            echo "- BOB_IMAGE_DIGEST=\`$DIGEST\`"
+            echo "- BOB_COMMIT=\`$GITHUB_SHA\`"
+          } >> "$GITHUB_STEP_SUMMARY"
