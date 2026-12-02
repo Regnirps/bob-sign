@@ -96,17 +96,33 @@
         </span>
       </a>
     </div>
-    <div
+    <p
       v-if="attribution"
-      class="text-center mt-4"
+      class="bob-attribution mt-4"
+      style="margin-bottom: 0; padding: 12px 8px; text-align: center; font-size: 12px; line-height: 16px; color: #56544f"
     >
+      <img
+        src="/logo.svg"
+        alt=""
+        width="12"
+        height="12"
+        style="display: inline-block; width: 12px; height: 12px; vertical-align: -2px; margin-right: 2px"
+      >
       {{ t('powered_by') }}
       <a
         href="https://www.docuseal.com/start"
         target="_blank"
-        class="underline"
-      >DocuSeal</a> - {{ t('open_source_documents_software') }}
-    </div>
+        rel="noopener"
+        style="color: inherit; text-decoration: underline"
+      >DocuSeal</a>
+      <span aria-hidden="true">&middot;</span>
+      <a
+        href="https://github.com/bobProAI/bob-sign"
+        target="_blank"
+        rel="noopener"
+        style="color: inherit; text-decoration: underline"
+      >{{ t('source_code') }}</a>
+    </p>
   </div>
 </template>
 

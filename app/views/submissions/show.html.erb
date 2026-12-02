@@ -404,6 +404,7 @@
     </toggle-visible>
   <% end %>
 </div>
+<%= render 'shared/page_attribution', id: 'submission_attribution' %>
 <% unless request.headers['HTTP_X_TURBO_REQUEST_ID'] %>
   <%= render 'scripts/autosize_field' %>
 <% end %>

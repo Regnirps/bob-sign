@@ -109,14 +109,8 @@ fi
 echo "Container still running $((SECONDS - up_at)) s after /up"
 
 # 5. Page title; newlines go first because <title> spans several lines.
-#    TEMPORARY fallback: expects DocuSeal until the branding (lib/bob_brand.rb)
-#    is on the commit, so the first, unbranded publish passes. The commit that
-#    merges bob/main into BRAND-1 must replace this with a fixed want='BOB Pro'.
-if grep -q '^module BobBrand' lib/bob_brand.rb 2> /dev/null; then
-  want='BOB Pro'
-else
-  want='DocuSeal'
-fi
+#    The image carries the BOB Pro branding, so the signed-out title must say BOB Pro.
+want='BOB Pro'
 curl -fsS -o "$work/setup.html" http://localhost:3000/setup
 tr -d '\n' < "$work/setup.html" > "$work/setup.flat"
 grep -q "<title>[^<]*$want" "$work/setup.flat" || fail "/setup title does not contain '$want'"

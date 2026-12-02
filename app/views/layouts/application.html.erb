@@ -34,6 +34,7 @@
     <main class="max-w-6xl mx-auto px-4 md:px-2 mb-8">
       <%= yield %>
     </main>
+    <%= render 'shared/page_attribution', id: 'app_attribution' %>
     <% if flash.present? %><%= render 'shared/flash' %><% end %>
     <%= render 'shared/body_scripts' %>
   </body>

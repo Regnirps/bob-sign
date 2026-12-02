@@ -1,13 +1,8 @@
-<div class="text-center px-2">
-  <% if local_assigns[:with_counter] %>
-    <% count = CompletedSubmitter.distinct.count(:submission_id) %>
-    <% if count > 1 %>
-      <%= t('count_documents_signed_with_html', count:) %>
-    <% else %>
-      <%= t('powered_by') %>
-    <% end %>
-  <% else %>
-    <%= t('powered_by') %>
-  <% end %>
-  <a href="<%= Docuseal::PRODUCT_URL %><%= local_assigns[:link_path] %>" class="underline"><%= Docuseal.product_name %></a> - <%= t('open_source_documents_software') %>
-</div>
+<%# The one DocuSeal credit line (AGPL 7(b) attribution) plus the AGPL source link, used on every interactive screen. %>
+<p class="bob-attribution" style="margin: 0; padding: 12px 8px; text-align: center; font-size: 12px; line-height: 16px; color: <%= BobBrand::MUTED_COLOR %>">
+  <img src="<%= BobBrand::UPSTREAM_LOGO_PATH %>" alt="" width="12" height="12" style="display: inline-block; width: 12px; height: 12px; vertical-align: -2px; margin-right: 2px">
+  <%= t('powered_by') %>
+  <a href="<%= BobBrand::UPSTREAM_URL %><%= local_assigns[:link_path] %>" target="_blank" rel="noopener" style="color: inherit; text-decoration: underline"><%= BobBrand::UPSTREAM_NAME %></a>
+  <span aria-hidden="true">&middot;</span>
+  <a href="<%= BobBrand::SOURCE_CODE_URL %>" target="_blank" rel="noopener" style="color: inherit; text-decoration: underline"><%= t('source_code') %></a>
+</p>

@@ -1,12 +1,13 @@
 <p>
   ---
 </p>
-<p>
+<p style="font-size: 12px; line-height: 16px; color: <%= BobBrand::MUTED_COLOR %>">
   <% if @current_account&.testing? %>
-    <%= t('sent_using_product_name_in_testing_mode_html', product_url: "#{Docuseal::PRODUCT_EMAIL_URL}/start", product_name: Docuseal.product_name) %>
-  <% elsif Docuseal.multitenant? %>
-    <%= t('sent_using_product_name_free_document_signing_html', product_url: "#{Docuseal::PRODUCT_EMAIL_URL}/start", product_name: Docuseal.product_name) %>
+    <%= t('sent_using_product_name_in_testing_mode_html', product_url: BobBrand::URL, product_name: BobBrand::NAME) %>
   <% else %>
-    <%= t('sent_using_product_name_open_source_software_html', product_url: "#{Docuseal::PRODUCT_EMAIL_URL}/open", product_name: Docuseal.product_name) %>
+    <a href="<%= BobBrand::URL %>" style="color: <%= BobBrand::MUTED_COLOR %>"><%= BobBrand::NAME %></a>
   <% end %>
+  &middot;
+  <%= t('powered_by') %>
+  <a href="<%= BobBrand::UPSTREAM_URL %>" style="color: <%= BobBrand::MUTED_COLOR %>"><%= BobBrand::UPSTREAM_NAME %></a>
 </p>

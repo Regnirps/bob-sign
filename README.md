@@ -1,3 +1,9 @@
+> **bob-sign: BOB Pro's fork of DocuSeal.**
+> This repository is a modified version of [DocuSeal](https://github.com/docusealco/docuseal), based on DocuSeal tag `3.4.0`. The code BOB Pro runs is on the default branch, `bob/main`.
+> It is distributed under the GNU Affero General Public License v3 together with DocuSeal's Section 7(b) Additional Terms; see [LICENSE](LICENSE) and [LICENSE_ADDITIONAL_TERMS](LICENSE_ADDITIONAL_TERMS), which are unchanged.
+> Our changes are branding only: the BOB Pro name, Brad's logo files (`public/bob-logo.svg`, `public/bob-bug.svg`) and images made from them, and colours. As the additional terms require, the "Powered by DocuSeal" attribution stays in the interactive user interface, next to a "Source code" link to this repository.
+> DocuSeal is a trademark of its owners; this fork is not affiliated with or endorsed by DocuSeal.
+
 <h1 align="center" style="border-bottom: none">
   <div>
     <a href="https://www.docuseal.com">

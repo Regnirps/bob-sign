@@ -1,13 +1,14 @@
 <% if Addressable::URI.parse(params[:url]).host == 'docuseal-website.s3.amazonaws.com' %>
-  <div class="h-screen">
-    <div class="text-center p-8 h-full flex items-center justify-center">
+  <div class="min-h-screen flex flex-col">
+    <div class="text-center p-8 flex-1 flex items-center justify-center">
       <div>
-        <%= render 'shared/logo', width: 50, height: 50, class: 'mx-auto animate-bounce' %>
+        <%= render 'shared/logo', height: 50, class: 'mx-auto animate-bounce' %>
         <span>
           <%= t('processing') %>...
         </span>
       </div>
     </div>
+    <%= render 'shared/page_attribution', id: 'upload_attribution' %>
   </div>
   <submit-form>
     <%= form_for '', url: templates_upload_path, method: :post, class: 'hidden' do %>
@@ -18,11 +19,11 @@
   </submit-form>
 <% else %>
   <confirm-upload>
-    <div class="h-screen">
-      <div class="text-center p-8 h-full flex items-center justify-center">
+    <div class="min-h-screen flex flex-col">
+      <div class="text-center p-8 flex-1 flex items-center justify-center">
         <div class="space-y-4">
           <div data-target="confirm-upload.logo" class="mx-auto">
-            <%= render 'shared/logo', width: 50, height: 50, class: 'mx-auto' %>
+            <%= render 'shared/logo', height: 50, class: 'mx-auto' %>
           </div>
           <div data-target="confirm-upload.processing" class="hidden">
             <span><%= t('processing') %>...</span>
@@ -45,6 +46,7 @@
           </div>
         </div>
       </div>
+      <%= render 'shared/page_attribution', id: 'upload_attribution' %>
     </div>
   </confirm-upload>
 <% end %>

@@ -72,3 +72,6 @@
     <% end %>
   </div>
 </div>
+<% unless turbo_native_app? %>
+  <%= render 'shared/attribution', link_path: '/start', account: @submitter.account %>
+<% end %>
