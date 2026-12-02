@@ -6,6 +6,7 @@
 module BobBrand
   NAME = 'BOB Pro'
   URL = 'https://bob.pro'
+  # Repository root; its default branch, bob/main, holds the code that runs.
   SOURCE_CODE_URL = 'https://github.com/bobProAI/bob-sign'
   LOGO_PATH = '/bob-logo.svg'
   LOGO_WIDTH = 250.03

@@ -54,6 +54,47 @@ RSpec.describe 'BOB Pro branding' do
     within('#builder_attribution') { expect_docuseal_credit_and_source_link }
   end
 
+  it 'keeps the DocuSeal credit and source code link in the template preview' do
+    template = create(:template, account:, author: user)
+
+    sign_in(user)
+    visit template_preview_path(template)
+
+    expect_bob_logo
+    within('#builder_attribution') { expect_docuseal_credit_and_source_link }
+  end
+
+  it 'keeps the DocuSeal credit and source code link on the signed-in submission page' do
+    template = create(:template, account:, author: user)
+    submission = create(:submission, :with_submitters, template:, created_by_user: user)
+
+    sign_in(user)
+    visit submission_path(submission)
+
+    expect_bob_logo
+    within('#submission_attribution') { expect_docuseal_credit_and_source_link }
+  end
+
+  context 'when the signer must pass email verification first' do
+    let(:template) { create(:template, account:, author: user, only_field_types: %w[text]) }
+    let(:submission) { create(:submission, template:) }
+    let(:submitter) do
+      create(:submitter, submission:, uuid: template.submitters.first['uuid'], account:, email: 'signer@example.com')
+    end
+
+    before do
+      template.update(preferences: { require_email_2fa: true })
+    end
+
+    it 'shows the BOB Pro logo, the DocuSeal credit and the source code link on the code page' do
+      visit submit_form_path(slug: submitter.slug)
+
+      expect(page).to have_button('Send verification code')
+      expect_bob_logo
+      expect_docuseal_credit_and_source_link
+    end
+  end
+
   context 'when a signer opens the signing page' do
     let(:template) { create(:template, account:, author: user, except_field_types: %w[phone payment stamp]) }
     let(:submission) { create(:submission, template:) }

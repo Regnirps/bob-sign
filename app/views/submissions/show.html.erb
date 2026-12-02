@@ -404,11 +404,7 @@
     </toggle-visible>
   <% end %>
 </div>
-<% if local_assigns[:is_preview] && !turbo_native_app? %>
-  <div id="preview_attribution" class="py-4 text-sm text-base-content/70">
-    <%= render 'shared/powered_by' %>
-  </div>
-<% end %>
+<%= render 'shared/page_attribution', id: 'submission_attribution' %>
 <% unless request.headers['HTTP_X_TURBO_REQUEST_ID'] %>
   <%= render 'scripts/autosize_field' %>
 <% end %>

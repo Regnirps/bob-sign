@@ -28,6 +28,6 @@ RSpec.describe ApplicationMailer do
   end
 
   it 'uses BOB Pro as the default sender name' do
-    expect(Mail::Address.new(ApplicationMailer.default[:from]).display_name).to eq(BobBrand::NAME)
+    expect(Mail::Address.new(described_class.default[:from]).display_name).to eq(BobBrand::NAME)
   end
 end
