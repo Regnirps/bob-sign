@@ -75,6 +75,31 @@ RSpec.describe 'BOB Pro branding' do
     within('#submission_attribution') { expect_docuseal_credit_and_source_link }
   end
 
+  it 'keeps the Open button clear of the credit on a short upload screen' do
+    sign_in(user)
+    page.current_window.resize_to(640, 320)
+    visit "/new?#{{ url: 'https://example.com/contract.pdf', filename: 'contract.pdf' }.to_query}"
+
+    expect(page).to have_button('Open')
+    within('#upload_attribution') { expect_docuseal_credit_and_source_link }
+
+    open_button_clear = page.evaluate_script(<<~JS)
+      (() => {
+        const buttons = Array.from(document.querySelectorAll('confirm-upload button'));
+        const button = buttons.find((b) => b.textContent.includes('Open'));
+        button.scrollIntoView({ block: 'center' });
+        const rect = button.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        const footer = document.getElementById('upload_attribution').getBoundingClientRect();
+        return button.contains(hit) && footer.top >= rect.bottom;
+      })()
+    JS
+
+    expect(open_button_clear).to be(true)
+  ensure
+    page.current_window.resize_to(1200, 800)
+  end
+
   context 'when the signer must pass email verification first' do
     let(:template) { create(:template, account:, author: user, only_field_types: %w[text]) }
     let(:submission) { create(:submission, template:) }
