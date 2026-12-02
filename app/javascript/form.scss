@@ -56,7 +56,7 @@ button[disabled] .enabled, button.btn-disabled .enabled {
 }
 
 .base-button {
-  @apply btn btn-neutral text-white text-base;
+  @apply btn btn-neutral text-base;
 }
 
 .white-button {
@@ -77,4 +77,13 @@ button[disabled] .enabled, button.btn-disabled .enabled {
 
 .font-courier {
   font-family: "Courier New", Consolas, "Liberation Mono", monospace, ui-monospace, SFMono-Regular, Menlo, Monaco;
+}
+
+/* BOB Pro: primary action buttons use the bob.pro accent (#f23a16, hover #d52f10, text #f3f1ec).
+   The theme's neutral stays ink so tables, menus and outlines keep their contrast. */
+.btn-neutral:not(.btn-outline),
+.base-button {
+  --n: 9.8 89.4% 51.8%;
+  --nf: 9.4 86% 44.9%;
+  --nc: 42.9 22.6% 93.9%;
 }

@@ -9,5 +9,7 @@
   <% else %>
     <%= t('powered_by') %>
   <% end %>
-  <a href="<%= Docuseal::PRODUCT_URL %><%= local_assigns[:link_path] %>" class="underline"><%= Docuseal.product_name %></a> - <%= t('open_source_documents_software') %>
+  <a href="<%= BobBrand::UPSTREAM_URL %><%= local_assigns[:link_path] %>" class="underline"><%= BobBrand::UPSTREAM_NAME %></a> - <%= t('open_source_documents_software') %>
+  <span aria-hidden="true">&middot;</span>
+  <a href="<%= BobBrand::SOURCE_CODE_URL %>" class="underline" target="_blank" rel="noopener"><%= t('source_code') %></a>
 </div>

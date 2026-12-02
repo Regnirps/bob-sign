@@ -1,0 +1,63 @@
+# frozen_string_literal: true
+
+RSpec.describe 'BOB Pro branding' do
+  let(:account) { create(:account) }
+  let!(:user) { create(:user, account:, email: 'brand.check@example.com', password: 'strong_password') }
+
+  def expect_bob_logo
+    expect(page).to have_css("img[src='#{BobBrand::LOGO_PATH}'][alt='#{BobBrand::NAME}']")
+    expect(page).to have_no_css('svg[style*="#e97a42"]')
+  end
+
+  def expect_docuseal_credit_and_source_link
+    expect(page).to have_content('Powered by')
+    expect(page).to have_link('DocuSeal', href: /docuseal\.com/)
+    expect(page).to have_link('Source code', href: BobBrand::SOURCE_CODE_URL)
+  end
+
+  it 'shows the BOB Pro logo, name and attribution on the sign-in page' do
+    visit new_user_session_path
+
+    expect(page).to have_title(BobBrand::NAME)
+    expect(page.title).not_to include('DocuSeal')
+    expect_bob_logo
+    expect_docuseal_credit_and_source_link
+    expect(page).to have_css("link[rel='icon'][href='/favicon.svg']", visible: :all)
+  end
+
+  it 'shows the BOB Pro logo, name and attribution on the dashboard' do
+    sign_in(user)
+    visit root_path
+
+    expect(page).to have_title(BobBrand::NAME)
+    expect(page.title).not_to include('DocuSeal')
+    expect_bob_logo
+    within('#app_attribution') { expect_docuseal_credit_and_source_link }
+  end
+
+  it 'shows the BOB Pro landing page instead of the DocuSeal one when signed out' do
+    visit root_path
+
+    expect_bob_logo
+    expect(page).to have_content("#{BobBrand::NAME} document signing")
+    expect(page).to have_no_content('A self-hosted and open-source web platform')
+    expect_docuseal_credit_and_source_link
+  end
+
+  context 'when a signer opens the signing page' do
+    let(:template) { create(:template, account:, author: user, except_field_types: %w[phone payment stamp]) }
+    let(:submission) { create(:submission, template:) }
+    let(:submitter) do
+      create(:submitter, submission:, uuid: template.submitters.first['uuid'], account:, email: 'signer@example.com')
+    end
+
+    it 'shows the BOB Pro logo, the DocuSeal credit and the source code link' do
+      visit submit_form_path(slug: submitter.slug)
+
+      expect(page).to have_title("| #{BobBrand::NAME}")
+      expect(page.title).not_to include('DocuSeal')
+      expect_bob_logo
+      expect_docuseal_credit_and_source_link
+    end
+  end
+end

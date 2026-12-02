@@ -106,6 +106,13 @@
         target="_blank"
         class="underline"
       >DocuSeal</a> - {{ t('open_source_documents_software') }}
+      <span aria-hidden="true">&middot;</span>
+      <a
+        href="https://github.com/bobProAI/bob-sign"
+        target="_blank"
+        rel="noopener"
+        class="underline"
+      >{{ t('source_code') }}</a>
     </div>
   </div>
 </template>

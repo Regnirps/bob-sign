@@ -34,6 +34,11 @@
     <main class="max-w-6xl mx-auto px-4 md:px-2 mb-8">
       <%= yield %>
     </main>
+    <% unless turbo_native_app? %>
+      <footer id="app_attribution" class="max-w-6xl mx-auto px-4 md:px-2 pb-6 text-sm text-base-content/70">
+        <%= render 'shared/powered_by' %>
+      </footer>
+    <% end %>
     <% if flash.present? %><%= render 'shared/flash' %><% end %>
     <%= render 'shared/body_scripts' %>
   </body>
