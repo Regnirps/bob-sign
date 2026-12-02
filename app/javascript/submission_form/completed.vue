@@ -117,7 +117,7 @@
       >DocuSeal</a>
       <span aria-hidden="true">&middot;</span>
       <a
-        href="https://github.com/bobProAI/bob-sign"
+        href="https://github.com/Regnirps/bob-sign"
         target="_blank"
         rel="noopener"
         style="color: inherit; text-decoration: underline"

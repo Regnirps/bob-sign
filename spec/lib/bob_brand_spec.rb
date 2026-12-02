@@ -3,7 +3,7 @@
 RSpec.describe BobBrand do
   it 'names the product BOB Pro and links the public source code' do
     expect(described_class::NAME).to eq('BOB Pro')
-    expect(described_class::SOURCE_CODE_URL).to eq('https://github.com/bobProAI/bob-sign')
+    expect(described_class::SOURCE_CODE_URL).to eq('https://github.com/Regnirps/bob-sign')
     expect(described_class::UPSTREAM_NAME).to eq('DocuSeal')
   end
 

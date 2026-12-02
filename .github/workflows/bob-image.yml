@@ -3,7 +3,7 @@
 #            logs in or pushes.
 # - publish: pushes to bob/main (and a manual run on bob/main). Pushes the image by
 #            digest, smoke-tests exactly that digest, then tags it
-#            ghcr.io/bobproai/bob-sign:sha-<commit> and reports the digest. A tag that
+#            ghcr.io/regnirps/bob-sign:sha-<commit> and reports the digest. A tag that
 #            already exists is never overwritten; its digest is smoke-tested and reported.
 # Shared steps live in .github/actions/bob-version and .github/actions/bob-smoke.
 # Tags are never pushed to this fork; upstream's Docker Hub workflow was removed.
@@ -20,8 +20,8 @@ on:
 permissions: {}
 
 env:
-  REPO: ghcr.io/bobproai/bob-sign
-  IMAGE: ghcr.io/bobproai/bob-sign:sha-${{ github.sha }}
+  REPO: ghcr.io/regnirps/bob-sign
+  IMAGE: ghcr.io/regnirps/bob-sign:sha-${{ github.sha }}
   # Official DocuSeal 3.4.0 image (the current production image and the rollback target).
   OFFICIAL_IMAGE: docuseal/docuseal@sha256:b664cc84014f607f090140973f2e082cc551954d42f6f17e07fdd54dee6fdc08
   # Database for the smoke test (postgres:18 = 18.7 on 2026-12-02; ci.yml also uses 18).
@@ -106,14 +106,14 @@ jobs:
         run: |
           set -euo pipefail
           token="$(printf 'user = "%s:%s"\n' "$GITHUB_ACTOR" "$GH_TOKEN" \
-            | curl -fsS -K - "https://ghcr.io/token?service=ghcr.io&scope=repository:bobproai/bob-sign:pull,push" \
+            | curl -fsS -K - "https://ghcr.io/token?service=ghcr.io&scope=repository:regnirps/bob-sign:pull,push" \
             | jq -r '.token')"
           [ -n "$token" ] && [ "$token" != "null" ] || { echo "::error::No GHCR token"; exit 1; }
           echo "::add-mask::$token"
           accept='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json'
           code="$(printf 'header = "Authorization: Bearer %s"\n' "$token" \
             | curl -sS -K - -I -o "$RUNNER_TEMP/existing.h" -w '%{http_code}' -H "Accept: $accept" \
-                "https://ghcr.io/v2/bobproai/bob-sign/manifests/sha-$GITHUB_SHA")"
+                "https://ghcr.io/v2/regnirps/bob-sign/manifests/sha-$GITHUB_SHA")"
           case "$code" in
             200)
               digest="$(grep -i '^docker-content-digest:' "$RUNNER_TEMP/existing.h" | tail -n 1 | cut -d' ' -f2 | tr -d '\r')"
@@ -178,12 +178,12 @@ jobs:
         run: |
           set -euo pipefail
           token="$(printf 'user = "%s:%s"\n' "$GITHUB_ACTOR" "$GH_TOKEN" \
-            | curl -fsS -K - "https://ghcr.io/token?service=ghcr.io&scope=repository:bobproai/bob-sign:pull,push" \
+            | curl -fsS -K - "https://ghcr.io/token?service=ghcr.io&scope=repository:regnirps/bob-sign:pull,push" \
             | jq -r '.token')"
           [ -n "$token" ] && [ "$token" != "null" ] || { echo "::error::No GHCR token"; exit 1; }
           echo "::add-mask::$token"
           reg() { printf 'header = "Authorization: Bearer %s"\n' "$token" | curl -fsS -K - "$@"; }
-          base="https://ghcr.io/v2/bobproai/bob-sign/manifests"
+          base="https://ghcr.io/v2/regnirps/bob-sign/manifests"
           accept='application/vnd.oci.image.index.v1+json,application/vnd.docker.distribution.manifest.list.v2+json,application/vnd.oci.image.manifest.v1+json,application/vnd.docker.distribution.manifest.v2+json'
           m="$RUNNER_TEMP/manifest"
           reg -H "Accept: $accept" -D "$m.h" -o "$m.body" "$base/$DIGEST"
