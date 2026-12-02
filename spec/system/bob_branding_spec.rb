@@ -44,6 +44,16 @@ RSpec.describe 'BOB Pro branding' do
     expect_docuseal_credit_and_source_link
   end
 
+  it 'keeps the DocuSeal credit and source code link in the full-screen template builder' do
+    template = create(:template, account:, author: user)
+
+    sign_in(user)
+    visit edit_template_path(template)
+
+    expect_bob_logo
+    within('#builder_attribution') { expect_docuseal_credit_and_source_link }
+  end
+
   context 'when a signer opens the signing page' do
     let(:template) { create(:template, account:, author: user, except_field_types: %w[phone payment stamp]) }
     let(:submission) { create(:submission, template:) }
