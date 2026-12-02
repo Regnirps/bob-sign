@@ -16,7 +16,7 @@ RSpec.describe 'BOB Pro branding' do
     expect(line[:style]).to include('font-size: 12px')
     expect(line).to have_css("img[src='#{BobBrand::UPSTREAM_LOGO_PATH}']")
     expect(line).to have_content('Powered by DocuSeal')
-    expect(line).to have_link('DocuSeal', href: /\Ahttps:\/\/www\.docuseal\.com/)
+    expect(line).to have_link('DocuSeal', href: %r{\Ahttps://www\.docuseal\.com})
     expect(line).to have_link('Source code', href: BobBrand::SOURCE_CODE_URL)
     expect(page).to have_no_content('DocuSign')
   end
@@ -51,7 +51,7 @@ RSpec.describe 'BOB Pro branding' do
   end
 
   it 'keeps the DocuSeal credit and source code link in the full-screen template builder' do
-    template = create(:template, account:, author: user)
+    template = create(:template, account:, author: user, except_field_types: %w[phone payment])
 
     sign_in(user)
     visit edit_template_path(template)
