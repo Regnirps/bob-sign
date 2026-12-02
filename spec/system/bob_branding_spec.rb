@@ -9,10 +9,16 @@ RSpec.describe 'BOB Pro branding' do
     expect(page).to have_no_css('svg[style*="#e97a42"]')
   end
 
+  # The one small footer line: DocuSeal's logo, "Powered by DocuSeal" and "Source code".
   def expect_docuseal_credit_and_source_link
-    expect(page).to have_content('Powered by')
-    expect(page).to have_link('DocuSeal', href: /docuseal\.com/)
-    expect(page).to have_link('Source code', href: BobBrand::SOURCE_CODE_URL)
+    line = first('.bob-attribution')
+
+    expect(line[:style]).to include('font-size: 12px')
+    expect(line).to have_css("img[src='#{BobBrand::UPSTREAM_LOGO_PATH}']")
+    expect(line).to have_content('Powered by DocuSeal')
+    expect(line).to have_link('DocuSeal', href: /\Ahttps:\/\/www\.docuseal\.com/)
+    expect(line).to have_link('Source code', href: BobBrand::SOURCE_CODE_URL)
+    expect(page).to have_no_content('DocuSign')
   end
 
   it 'shows the BOB Pro logo, name and attribution on the sign-in page' do

@@ -1,5 +1,5 @@
 <% unless turbo_native_app? %>
-  <div id="<%= local_assigns.fetch(:id, 'page_attribution') %>" class="py-4 text-sm text-base-content/70 <%= local_assigns[:class] %>">
-    <%= render 'shared/powered_by' %>
-  </div>
+  <footer id="<%= local_assigns.fetch(:id, 'page_attribution') %>">
+    <%= render 'shared/powered_by', link_path: local_assigns[:link_path] %>
+  </footer>
 <% end %>

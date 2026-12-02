@@ -16,6 +16,9 @@ module BobBrand
   # original DocuSeal attribution in interactive user interfaces.
   UPSTREAM_NAME = 'DocuSeal'
   UPSTREAM_URL = 'https://www.docuseal.com'
+  UPSTREAM_LOGO_PATH = '/logo.svg' # DocuSeal's own logo file, unchanged
+
+  MUTED_COLOR = '#56544f'
 
   THEME_COLOR = '#fbfaf7'
 end

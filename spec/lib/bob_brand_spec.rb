@@ -16,6 +16,10 @@ RSpec.describe BobBrand do
     logo_svg = Rails.public_path.join(described_class::LOGO_PATH.delete_prefix('/')).read
 
     expect(logo_svg).to include('viewBox="0 0 250.03 99.9"')
+
+    docuseal_logo = Rails.public_path.join(described_class::UPSTREAM_LOGO_PATH.delete_prefix('/')).read
+
+    expect(docuseal_logo).to include('#e97a42')
   end
 
   it 'uses the BOB wordmark in the audit trail and signature stamp images' do
