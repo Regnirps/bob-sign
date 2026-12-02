@@ -1,0 +1,344 @@
+# Builds the BOB Pro image of this DocuSeal fork.
+# - build:   pull requests into bob/main. Builds and smoke-tests the image (against a
+#            throwaway Postgres); never pushes.
+# - publish: pushes to bob/main (and a manual run on bob/main). Builds, smoke-tests,
+#            then pushes ghcr.io/bobproai/bob-sign:sha-<commit> and reports the digest.
+# The upstream docker.yml (Docker Hub, tag pushes) stays disabled at repo level.
+name: BOB image
+
+on:
+  pull_request:
+    branches: [bob/main]
+  push:
+    branches: [bob/main]
+  workflow_dispatch: {}
+
+# Nothing by default; each job states its own.
+permissions: {}
+
+env:
+  IMAGE: ghcr.io/bobproai/bob-sign:sha-${{ github.sha }}
+  # Official DocuSeal 3.4.0 image (the current production image and the rollback target).
+  OFFICIAL_IMAGE: docuseal/docuseal@sha256:b664cc84014f607f090140973f2e082cc551954d42f6f17e07fdd54dee6fdc08
+  # Database for the smoke test (postgres:18 = 18.7 on 2026-12-02; ci.yml also uses 18).
+  POSTGRES_IMAGE: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+
+jobs:
+  build:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Version
+        shell: bash
+        run: |
+          set -euo pipefail
+          V="$(tr -d '[:space:]' < BOB_UPSTREAM_VERSION)"
+          if [[ ! "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::BOB_UPSTREAM_VERSION must be an upstream tag like 3.4.0"
+            exit 1
+          fi
+          if ! git rev-parse -q --verify "refs/tags/$V^{commit}" > /dev/null; then
+            echo "::error::Upstream tag $V is not in this repository"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "refs/tags/$V" HEAD; then
+            echo "::error::Upstream tag $V is not an ancestor of $GITHUB_SHA"
+            exit 1
+          fi
+          echo "$V-bob.${GITHUB_SHA::7}" > .version
+          echo "Version: $(cat .version)"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE }}
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Throwaway values made in this job; not repo secrets, gone after the job.
+          SECRET_KEY_BASE="$(openssl rand -hex 64)"
+          echo "::add-mask::$SECRET_KEY_BASE"
+          export SECRET_KEY_BASE
+          PGPW="$(openssl rand -hex 16)"
+          echo "::add-mask::$PGPW"
+          work="$RUNNER_TEMP/bob-smoke"
+          mkdir -p "$work"
+
+          # A throwaway Postgres, like production. DocuSeal 3.4.0 (the official
+          # image too) does not boot on SQLite: NoMethodError has_many_inversing=.
+          docker network create bob-smoke > /dev/null
+          docker run -d --name bob-smoke-db --network bob-smoke \
+            -e POSTGRES_PASSWORD="$PGPW" -e POSTGRES_DB=docuseal "$POSTGRES_IMAGE" > /dev/null
+          deadline=$((SECONDS + 60))
+          until docker exec bob-smoke-db pg_isready -q -U postgres -d docuseal; do
+            if (( SECONDS >= deadline )); then break; fi
+            sleep 2
+          done
+          docker exec bob-smoke-db pg_isready -q -U postgres -d docuseal
+          DATABASE_URL="postgresql://postgres:$PGPW@bob-smoke-db:5432/docuseal"
+          export DATABASE_URL
+
+          # No SMTP variables.
+          docker run -d --name bob-smoke --network bob-smoke -p 127.0.0.1:3000:3000 \
+            -e DATABASE_URL -e SECRET_KEY_BASE "$IMAGE" > /dev/null
+
+          # 1. /up: retry for up to 180 s, then one final hard check.
+          deadline=$((SECONDS + 180))
+          until curl -fsS -o /dev/null http://localhost:3000/up; do
+            if (( SECONDS >= deadline )); then break; fi
+            if [ "$(docker inspect -f '{{.State.Running}}' bob-smoke)" != "true" ]; then
+              echo "::error::Container stopped before /up answered"
+              break
+            fi
+            sleep 3
+          done
+          curl -fsS -o /dev/null http://localhost:3000/up
+          echo "/up OK"
+
+          # 2. Page title. BOB Pro once the branding (lib/bob_brand.rb) is on this commit;
+          #    DocuSeal before that. The title spans several lines, so newlines go first.
+          if grep -q '^module BobBrand' lib/bob_brand.rb 2> /dev/null; then
+            want='BOB Pro'
+          else
+            want='DocuSeal'
+          fi
+          curl -fsS -o "$work/setup.html" http://localhost:3000/setup
+          tr -d '\n' < "$work/setup.html" > "$work/setup.flat"
+          if ! grep -q "<title>[^<]*$want" "$work/setup.flat"; then
+            echo "::error::/setup title does not contain '$want'"
+            exit 1
+          fi
+          echo "/setup title contains '$want'"
+
+          # 3. /version equals .version.
+          curl -fsS -o "$work/version.txt" http://localhost:3000/version
+          if ! grep -qxF "$(cat .version)" "$work/version.txt"; then
+            echo "::error::/version is '$(head -c 100 "$work/version.txt")', expected '$(cat .version)'"
+            exit 1
+          fi
+          echo "/version OK: $(cat .version)"
+
+          # 4. Redis major.minor must match the official image (same dump.rdb format).
+          ours_out="$(docker run --rm --entrypoint redis-server "$IMAGE" --version)"
+          official_out="$(docker run --rm --entrypoint redis-server "$OFFICIAL_IMAGE" --version)"
+          ours="$(sed -n 's/.* v=\([0-9][0-9.]*\) .*/\1/p' <<< "$ours_out")"
+          official="$(sed -n 's/.* v=\([0-9][0-9.]*\) .*/\1/p' <<< "$official_out")"
+          {
+            echo "### Smoke test"
+            echo "- Version: \`$(cat .version)\`"
+            echo "- Title check: \`$want\`"
+            echo "- Redis in this image: \`${ours:-unknown}\`"
+            echo "- Redis in the official 3.4.0 image: \`${official:-unknown}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Redis: ours=${ours:-unknown} official=${official:-unknown}"
+          if [ -z "$ours" ] || [ -z "$official" ]; then
+            echo "::error::Could not read a redis version"
+            exit 1
+          fi
+          if [ "$(cut -d. -f1,2 <<< "$ours")" != "$(cut -d. -f1,2 <<< "$official")" ]; then
+            echo "::error::Redis major.minor differs: ours $ours, official $official"
+            exit 1
+          fi
+
+          docker rm -f bob-smoke bob-smoke-db > /dev/null
+
+      - name: Container errors (on failure)
+        if: failure()
+        shell: bash
+        run: |
+          docker logs bob-smoke 2>&1 | grep -iE 'error|exception|fatal|fail' | tail -n 200 || true
+
+  publish:
+    if: github.ref == 'refs/heads/bob/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Version
+        shell: bash
+        run: |
+          set -euo pipefail
+          V="$(tr -d '[:space:]' < BOB_UPSTREAM_VERSION)"
+          if [[ ! "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::BOB_UPSTREAM_VERSION must be an upstream tag like 3.4.0"
+            exit 1
+          fi
+          if ! git rev-parse -q --verify "refs/tags/$V^{commit}" > /dev/null; then
+            echo "::error::Upstream tag $V is not in this repository"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "refs/tags/$V" HEAD; then
+            echo "::error::Upstream tag $V is not an ancestor of $GITHUB_SHA"
+            exit 1
+          fi
+          echo "$V-bob.${GITHUB_SHA::7}" > .version
+          echo "Version: $(cat .version)"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: ${{ env.IMAGE }}
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Throwaway values made in this job; not repo secrets, gone after the job.
+          SECRET_KEY_BASE="$(openssl rand -hex 64)"
+          echo "::add-mask::$SECRET_KEY_BASE"
+          export SECRET_KEY_BASE
+          PGPW="$(openssl rand -hex 16)"
+          echo "::add-mask::$PGPW"
+          work="$RUNNER_TEMP/bob-smoke"
+          mkdir -p "$work"
+
+          # A throwaway Postgres, like production. DocuSeal 3.4.0 (the official
+          # image too) does not boot on SQLite: NoMethodError has_many_inversing=.
+          docker network create bob-smoke > /dev/null
+          docker run -d --name bob-smoke-db --network bob-smoke \
+            -e POSTGRES_PASSWORD="$PGPW" -e POSTGRES_DB=docuseal "$POSTGRES_IMAGE" > /dev/null
+          deadline=$((SECONDS + 60))
+          until docker exec bob-smoke-db pg_isready -q -U postgres -d docuseal; do
+            if (( SECONDS >= deadline )); then break; fi
+            sleep 2
+          done
+          docker exec bob-smoke-db pg_isready -q -U postgres -d docuseal
+          DATABASE_URL="postgresql://postgres:$PGPW@bob-smoke-db:5432/docuseal"
+          export DATABASE_URL
+
+          # No SMTP variables.
+          docker run -d --name bob-smoke --network bob-smoke -p 127.0.0.1:3000:3000 \
+            -e DATABASE_URL -e SECRET_KEY_BASE "$IMAGE" > /dev/null
+
+          # 1. /up: retry for up to 180 s, then one final hard check.
+          deadline=$((SECONDS + 180))
+          until curl -fsS -o /dev/null http://localhost:3000/up; do
+            if (( SECONDS >= deadline )); then break; fi
+            if [ "$(docker inspect -f '{{.State.Running}}' bob-smoke)" != "true" ]; then
+              echo "::error::Container stopped before /up answered"
+              break
+            fi
+            sleep 3
+          done
+          curl -fsS -o /dev/null http://localhost:3000/up
+          echo "/up OK"
+
+          # 2. Page title. BOB Pro once the branding (lib/bob_brand.rb) is on this commit;
+          #    DocuSeal before that. The title spans several lines, so newlines go first.
+          if grep -q '^module BobBrand' lib/bob_brand.rb 2> /dev/null; then
+            want='BOB Pro'
+          else
+            want='DocuSeal'
+          fi
+          curl -fsS -o "$work/setup.html" http://localhost:3000/setup
+          tr -d '\n' < "$work/setup.html" > "$work/setup.flat"
+          if ! grep -q "<title>[^<]*$want" "$work/setup.flat"; then
+            echo "::error::/setup title does not contain '$want'"
+            exit 1
+          fi
+          echo "/setup title contains '$want'"
+
+          # 3. /version equals .version.
+          curl -fsS -o "$work/version.txt" http://localhost:3000/version
+          if ! grep -qxF "$(cat .version)" "$work/version.txt"; then
+            echo "::error::/version is '$(head -c 100 "$work/version.txt")', expected '$(cat .version)'"
+            exit 1
+          fi
+          echo "/version OK: $(cat .version)"
+
+          # 4. Redis major.minor must match the official image (same dump.rdb format).
+          ours_out="$(docker run --rm --entrypoint redis-server "$IMAGE" --version)"
+          official_out="$(docker run --rm --entrypoint redis-server "$OFFICIAL_IMAGE" --version)"
+          ours="$(sed -n 's/.* v=\([0-9][0-9.]*\) .*/\1/p' <<< "$ours_out")"
+          official="$(sed -n 's/.* v=\([0-9][0-9.]*\) .*/\1/p' <<< "$official_out")"
+          {
+            echo "### Smoke test"
+            echo "- Version: \`$(cat .version)\`"
+            echo "- Title check: \`$want\`"
+            echo "- Redis in this image: \`${ours:-unknown}\`"
+            echo "- Redis in the official 3.4.0 image: \`${official:-unknown}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Redis: ours=${ours:-unknown} official=${official:-unknown}"
+          if [ -z "$ours" ] || [ -z "$official" ]; then
+            echo "::error::Could not read a redis version"
+            exit 1
+          fi
+          if [ "$(cut -d. -f1,2 <<< "$ours")" != "$(cut -d. -f1,2 <<< "$official")" ]; then
+            echo "::error::Redis major.minor differs: ours $ours, official $official"
+            exit 1
+          fi
+
+          docker rm -f bob-smoke bob-smoke-db > /dev/null
+
+      - name: Container errors (on failure)
+        if: failure()
+        shell: bash
+        run: |
+          docker logs bob-smoke 2>&1 | grep -iE 'error|exception|fatal|fail' | tail -n 200 || true
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Same inputs as Build, so every layer comes from this job's build cache.
+      # The action's default provenance attestation stays on.
+      - name: Push
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE }}
+
+      - name: Report digest
+        shell: bash
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::No image digest from the push step"
+            exit 1
+          fi
+          echo "BOB_IMAGE=$IMAGE"
+          echo "BOB_IMAGE_DIGEST=$DIGEST"
+          {
+            echo "### Published image"
+            echo "- BOB_IMAGE=\`$IMAGE\`"
+            echo "- BOB_IMAGE_DIGEST=\`$DIGEST\`"
+          } >> "$GITHUB_STEP_SUMMARY"
