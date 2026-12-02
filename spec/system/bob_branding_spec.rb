@@ -106,6 +106,34 @@ RSpec.describe 'BOB Pro branding' do
     page.current_window.resize_to(1200, 800)
   end
 
+  it 'shows no DocuSeal upsell, console or help box on the settings pages' do
+    sign_in(user)
+    visit settings_account_path
+
+    expect(page).to have_no_link('Upgrade', visible: :all)
+    expect(page).to have_no_link('Console', visible: :all)
+    expect(page).to have_no_link('Plans', visible: :all)
+    expect(page).to have_no_link('Ask AI', visible: :all)
+    expect(page).to have_no_css('#support_channels', visible: :all)
+    expect(page).to have_no_content('DocuSeal Pro')
+
+    docuseal_links = all('a[href*="docuseal"]', visible: :all)
+
+    expect(docuseal_links.map { |link| link.matches_css?('.bob-attribution a') }).to all(be(true))
+    expect(page.text.sub(find('#app_attribution').text, '')).not_to include('DocuSeal')
+    within('#app_attribution') { expect_docuseal_credit_and_source_link }
+  end
+
+  it 'marks the trusted signature row as not available instead of linking to DocuSeal Pro' do
+    sign_in(user)
+    visit settings_esign_path
+
+    expect(page).to have_content('DocuSeal Trusted Signature')
+    expect(page).to have_content('Not available')
+    expect(page).to have_no_link('Unlock with DocuSeal Pro', visible: :all)
+    expect(page).to have_no_css('a[href*="console.docuseal"], a[href*="docuseal.com/sign_up"]', visible: :all)
+  end
+
   context 'when the signer must pass email verification first' do
     let(:template) { create(:template, account:, author: user, only_field_types: %w[text]) }
     let(:submission) { create(:submission, template:) }
