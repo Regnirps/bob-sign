@@ -138,6 +138,17 @@ RSpec.describe Submissions::GenerateAuditTrail do
       expect(text.scan(signed_time).size).to eq(2)
     end
 
+    it 'is left out when a signer is marked completed with no completion event, as from the API' do
+      SubmissionEvent.where(submitter_id: signer.id, event_type: 'complete_form').delete_all
+
+      pdf = nil
+
+      expect { pdf = build_pdf }.not_to raise_error
+      expect(signer.reload.completed_at).to be_present
+      expect(text_of(pdf)).to include('Ada Lovelace')
+      expect(text_of(pdf)).not_to include("#{I18n.t('signed')}: ")
+    end
+
     it 'is left out for a viewer, who does not sign' do
       template_submitters = submission.template_submitters.deep_dup
       template_submitters.first['is_viewer'] = true
