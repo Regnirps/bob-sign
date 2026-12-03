@@ -6,6 +6,13 @@
     <style></style>
   </head>
   <body dir="<%= TextUtils.rtl?(yield) ? 'rtl' : 'auto' %>">
+    <% if (logo_url = bob_email_logo_url) %>
+      <!-- start text/html -->
+      <div style="margin: 0 0 16px 0; text-align: left;">
+        <img src="<%= logo_url %>" alt="<%= BobBrand::NAME %>" width="<%= BobBrand::EMAIL_LOGO_WIDTH %>" style="display: block; width: <%= BobBrand::EMAIL_LOGO_WIDTH %>px; max-width: <%= BobBrand::EMAIL_LOGO_WIDTH %>px; height: auto; border: 0;">
+      </div>
+      <!-- end text/html -->
+    <% end %>
     <%= yield %>
     <%= render partial: 'shared/mailer_attribution' %>
   </body>
