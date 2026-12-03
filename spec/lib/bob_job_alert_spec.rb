@@ -241,6 +241,23 @@ RSpec.describe BobJobAlert do
       expect(Rails.logger).to have_received(:error).with('BobJobAlert: alert not sent (Net::ReadTimeout)')
     end
 
+    it 'keeps the hour claim after a failed send, so a second failure in the hour sends nothing' do
+      attempts = 0
+      allow_any_instance_of(Mail::Message).to receive(:deliver!).and_wrap_original do |original, *args|
+        attempts += 1
+        raise Net::ReadTimeout if attempts == 1
+
+        original.call(*args)
+      end
+
+      expect(described_class.job_died(invitation_job, exception)).to be(false)
+      expect(described_class.job_died(invitation_job, exception)).to be(false)
+
+      expect(attempts).to eq(1)
+      expect(deliveries).to be_empty
+      expect(redis_keys).to have_key('bob:job_alert:SendSubmitterInvitationEmailJob')
+    end
+
     it 'returns false without raising when building the email fails' do
       allow(BobAlertMailer).to receive(:job_failure).and_raise(KeyError, 'SMTP_FROM')
 

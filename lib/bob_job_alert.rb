@@ -4,11 +4,18 @@
 # job's retry_count reaches 3, so a failing completion job (or other non-mail failure) is
 # not silent.
 #
-# Limit: the alert is sent through the same mail path (ApplicationMailer, same SMTP) as the
-# emails it reports on. So SMTP failures (bad credentials, an outage, a missing SMTP_FROM)
-# and a missing SMTP setup (mail goes to :test delivery and is dropped) are NOT alerted: the
-# alert fails the same way, and only the log line "BobJobAlert: alert not sent (<Class>)"
-# remains.
+# Limits, on purpose:
+# - The alert is sent through the same mail path (ApplicationMailer, same SMTP) as the
+#   emails it reports on. SMTP failures (bad credentials, an outage of the app's own SMTP,
+#   a missing SMTP_FROM) cannot be reported by this alert: it fails the same way, and only
+#   the log line "BobJobAlert: alert not sent (<Class>)" remains. With no SMTP configured,
+#   mail goes to :test delivery and the alert is dropped silently (no log line either).
+#   The springer bob-sign watch does not cover SMTP either; a backstop is a separate
+#   decision.
+# - A failed alert still uses up that job class's hour: the claim is kept, not released.
+#   This deviates from the review checklist rule "release the claim on throw" because
+#   releasing it would make every failing job wait up to about 40 s on SMTP timeouts
+#   (SMTP_OPEN_TIMEOUT + SMTP_READ_TIMEOUT) during an outage.
 #
 # - Nothing is sent while BOB_ALERT_EMAIL is unset or blank.
 # - At most one email per job class per hour. The claim is a Redis key set with NX and a
