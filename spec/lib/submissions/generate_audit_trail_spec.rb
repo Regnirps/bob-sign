@@ -120,11 +120,14 @@ RSpec.describe Submissions::GenerateAuditTrail do
         waiting.update!(completed_at: signed_at + 2.hours)
         create(:submission_event, submission:, submitter: waiting, event_type: 'complete_form',
                                   event_timestamp: signed_at + 2.hours)
+        # The log lists the last signer's documents, as ProcessSubmitterCompletionJob makes them first.
+        Submissions::GenerateResultAttachments.call(waiting.reload)
 
         attachment = described_class.call(submission.reload)
         text = text_of(attachment.download)
 
         expect(attachment.name).to eq('audit_trail')
+        expect(text).to include(waiting.documents.reload.first.metadata['sha256'])
         expect(text).to include(combined_note)
         expect(text).not_to include('SHA256 fingerprints')
         expect(text).not_to include('this combined file')
