@@ -4,7 +4,19 @@
 # job's retry_count reaches 3, so a failing completion job (or other non-mail failure) is
 # not silent.
 #
+# The Sidekiq handlers below only take the hour claim and queue a BobJobAlertJob
+# (app/jobs/bob_job_alert_job.rb); they do no SMTP work and no database read. The email is
+# sent by that job on its own queue (bob_alerts in config/sidekiq.yml), so a slow SMTP
+# server never holds the failing job's thread. Before, a send during an SMTP outage could
+# outlast Sidekiq's shutdown timeout, and a redeploy then re-queued a job whose retry or
+# Dead entry already existed (a duplicate run, e.g. a second invitation).
+#
 # Limits, on purpose:
+# - The alert job has retry: false and is at-least-once: a shutdown while it waits on SMTP
+#   re-queues it, so Brad can get the same alert twice (never a client). Its own failures
+#   never trigger another alert: the handlers skip BobJobAlertJob.
+# - The recipient is not a job argument: the alert job reads BOB_ALERT_EMAIL when it runs
+#   and drops the alert if it is unset or blank then.
 # - The alert is sent through the same mail path (ApplicationMailer, same SMTP) as the
 #   emails it reports on. SMTP failures (bad credentials, an outage of the app's own SMTP,
 #   a missing SMTP_FROM) cannot be reported by this alert: it fails the same way, and only
@@ -12,28 +24,37 @@
 #   mail goes to :test delivery and the alert is dropped silently (no log line either).
 #   The springer bob-sign watch does not cover SMTP either; a backstop is a separate
 #   decision.
-# - A failed alert still uses up that job class's hour: the claim is kept, not released.
+# - A failed send still uses up that job class's hour: the claim is kept, not released.
 #   This deviates from the review checklist rule "release the claim on throw" because
-#   releasing it would make every failing job wait up to about 40 s on SMTP timeouts
-#   (SMTP_OPEN_TIMEOUT + SMTP_READ_TIMEOUT) during an outage.
+#   releasing it would queue an alert job for every later failure of that class during an
+#   SMTP outage, each waiting up to about 40 s on SMTP timeouts (SMTP_OPEN_TIMEOUT +
+#   SMTP_READ_TIMEOUT) and filling the alert queue.
+# - If queueing the alert job fails (Redis down, or a bad argument), the claim just taken
+#   is released (Redis DEL, or Rails.cache.delete for the fallback) and the failure is
+#   logged. If the release fails too, the claim stays until it expires (logged).
 #
-# - Nothing is sent while BOB_ALERT_EMAIL is unset or blank.
-# - At most one email per job class per hour. The claim is a Redis key set with NX and a
+# - Nothing is queued while BOB_ALERT_EMAIL is unset or blank.
+# - At most one alert per job class per hour. The claim is a Redis key set with NX and a
 #   one-hour expiry, so it holds across Puma workers and restarts; if Redis cannot be
 #   reached the claim falls back to Rails.cache (per process).
 # - The email carries only the job class, queue, error class and any submission/submitter
 #   id found in the job arguments. Never the error message, other arguments, document
-#   content, or a signer's name or email.
+#   content, or a signer's name or email. The alert job's arguments carry only those
+#   facts, as strings (Sidekiq.strict_args! is on).
 # - Nothing here raises into Sidekiq: every failure is logged by class name and dropped.
 #
 # Hooked in by config/initializers/sidekiq.rb (Sidekiq.configure_server, whose blocks the
-# embedded Sidekiq in lib/puma/plugin/sidekiq_embed.rb also runs).
+# embedded Sidekiq in lib/puma/plugin/sidekiq_embed.rb also runs, through
+# Sidekiq.configure_embed).
 module BobJobAlert
   ENV_KEY = 'BOB_ALERT_EMAIL'
   ALERT_AT_RETRY_COUNT = 3
   WINDOW_SECONDS = 3600
   CLAIM_KEY_PREFIX = 'bob:job_alert:'
   JOB_RAISED_CONTEXT = 'Job raised exception'
+  ALERT_JOB_CLASS = 'BobJobAlertJob'
+  STATUSES = { 'dead' => :dead, 'retrying' => :retrying }.freeze
+  FACT_NAMES = %w[job_class queue error_class].freeze
 
   ID_KEYS = { 'submission_id' => :submission_id, 'submitter_id' => :submitter_id }.freeze
   GLOBAL_ID_REGEXP = %r{\Agid://[^/]+/(Submission|Submitter)/(\d{1,18})\z}
@@ -49,8 +70,8 @@ module BobJobAlert
   end
 
   # Sidekiq error handler: called on every failure, with the job as it was before this
-  # failure. Sends when the retry_count Sidekiq stores for this failure is 3 (the fourth
-  # failed attempt).
+  # failure. Queues the alert when the retry_count Sidekiq stores for this failure is 3
+  # (the fourth failed attempt).
   def job_failed(exception, context)
     return false unless context.is_a?(Hash) && context[:context] == JOB_RAISED_CONTEXT
 
@@ -70,21 +91,72 @@ module BobJobAlert
     count.nil? ? 0 : count.to_i + 1
   end
 
+  # Takes the hour claim and queues the alert job. No SMTP work, no database read.
   def notify(job, exception, status)
-    recipient = ENV.fetch(ENV_KEY, nil).to_s.strip
-
-    return false if recipient.empty?
+    return false if recipient.nil?
     return false unless job.is_a?(Hash)
 
     facts = build_facts(job, exception, status)
 
-    return false unless claim_slot(facts[:job_class])
+    return false if alert_job?(job, facts)
 
-    BobAlertMailer.job_failure(recipient, facts).deliver_now!
+    key = claim_key(facts[:job_class])
+    claim = claim_slot(key)
+
+    return false unless claim
+
+    enqueue_alert(facts, key, claim)
+  rescue StandardError, ScriptError => e
+    log_failure(e)
+  end
+
+  # BOB_ALERT_EMAIL, stripped; nil when unset or blank.
+  def recipient
+    ENV.fetch(ENV_KEY, nil).to_s.strip.presence
+  end
+
+  # The alert job's own failures are never alerted on.
+  def alert_job?(job, facts)
+    facts[:job_class] == ALERT_JOB_CLASS || job['class'].to_s == ALERT_JOB_CLASS ||
+      job['wrapped'].to_s == ALERT_JOB_CLASS
+  end
+
+  def enqueue_alert(facts, key, claim)
+    BobJobAlertJob.perform_async(job_args(facts))
 
     true
   rescue StandardError, ScriptError => e
-    log_failure(e)
+    release_claim(key, claim)
+    Rails.logger.error("BobJobAlert: alert not queued (#{e.class.name})")
+
+    false
+  end
+
+  # The alert job's only argument: a Hash with string keys and string values.
+  def job_args(facts)
+    args = { 'status' => facts.fetch(:status).to_s }
+
+    FACT_NAMES.each { |name| args[name] = facts.fetch(name.to_sym).to_s }
+    ID_KEYS.each { |key, name| args[key] = facts[name].to_s if facts[name] }
+
+    args
+  end
+
+  # Turns the alert job's argument back into mailer facts, checking every value again.
+  # Returns nil for an unknown status.
+  def facts_from_args(args)
+    return unless args.is_a?(Hash)
+
+    status = STATUSES[args['status'].to_s]
+
+    return unless status
+
+    facts = { status: }
+
+    FACT_NAMES.each { |name| facts[name.to_sym] = safe_name(args[name]) }
+    ID_KEYS.each { |key, name| facts[name] = positive_integer(args[key].to_s) }
+
+    facts
   end
 
   def build_facts(job, exception, status)
@@ -144,15 +216,34 @@ module BobJobAlert
     number if number&.positive?
   end
 
-  # True when this process may send the alert for this job class now.
-  def claim_slot(job_class)
-    key = "#{CLAIM_KEY_PREFIX}#{job_class}"
+  def claim_key(job_class)
+    "#{CLAIM_KEY_PREFIX}#{job_class}"
+  end
 
-    begin
-      Sidekiq.redis { |conn| conn.call('SET', key, '1', 'NX', 'EX', WINDOW_SECONDS) } == 'OK'
-    rescue StandardError
-      Rails.cache.write(key, true, unless_exist: true, expires_in: WINDOW_SECONDS) ? true : false
+  # Takes the hour claim for this job class. Returns :redis or :cache (where the claim is
+  # held) when this process may queue the alert now, nil otherwise. If Redis cannot be
+  # reached the claim falls back to the per-process Rails.cache.
+  def claim_slot(key)
+    redis_claim(key)
+  rescue StandardError
+    Rails.cache.write(key, true, unless_exist: true, expires_in: WINDOW_SECONDS) ? :cache : nil
+  end
+
+  def redis_claim(key)
+    reply = Sidekiq.redis { |conn| conn.call('SET', key, '1', 'NX', 'EX', WINDOW_SECONDS) }
+
+    reply == 'OK' ? :redis : nil
+  end
+
+  # Gives the claim back after the alert job could not be queued.
+  def release_claim(key, claim)
+    if claim == :redis
+      Sidekiq.redis { |conn| conn.call('DEL', key) }
+    else
+      Rails.cache.delete(key)
     end
+  rescue StandardError => e
+    Rails.logger.error("BobJobAlert: claim not released (#{e.class.name})")
   end
 
   def log_failure(error)

@@ -1,10 +1,14 @@
 # frozen_string_literal: true
 
+require 'sidekiq/processor'
+
 RSpec.describe BobJobAlert do
   let(:alert_email) { 'alerts@example.com' }
   let(:redis_commands) { [] }
   let(:redis_keys) { {} }
+  let(:failing_redis_commands) { [] }
   let(:deliveries) { ActionMailer::Base.deliveries }
+  let(:claim_key) { 'bob:job_alert:SendSubmitterInvitationEmailJob' }
   let(:exception) { ArgumentError.new('550 mailbox jane.signer@example.com unavailable for Jane Signer') }
   let(:invitation_job) do
     {
@@ -31,11 +35,15 @@ RSpec.describe BobJobAlert do
 
     commands = redis_commands
     keys = redis_keys
+    failing = failing_redis_commands
     connection = Object.new
     connection.define_singleton_method(:call) do |*command|
       commands << command
-      _set, key, value = command
+      name, key, value = command
 
+      raise RedisClient::CannotConnectError if failing.include?(name)
+
+      next(keys.delete(key) ? 1 : 0) if name == 'DEL'
       next nil if keys.key?(key)
 
       keys[key] = value
@@ -45,9 +53,20 @@ RSpec.describe BobJobAlert do
     allow(Sidekiq).to receive(:redis).and_yield(connection)
   end
 
+  def alert_jobs
+    BobJobAlertJob.jobs
+  end
+
+  # Runs the queued alert jobs, as the bob_alerts queue would.
+  def send_queued_alerts
+    BobJobAlertJob.drain
+  end
+
   describe 'sent' do
     it 'emails the job class, queue, error class and submitter id as plain text when a job dies' do
       expect(described_class.job_died(invitation_job, exception)).to be(true)
+
+      send_queued_alerts
 
       expect(deliveries.size).to eq(1)
 
@@ -71,21 +90,26 @@ RSpec.describe BobJobAlert do
       TEXT
     end
 
-    it 'never includes the error message, signer email or signer name' do
+    it 'never includes the error message, signer email or signer name, in the email or the queued job' do
       described_class.job_died(invitation_job, exception)
 
-      text = deliveries.first.to_s
+      queued = alert_jobs.to_json
 
-      expect(text).not_to include('jane.signer@example.com')
-      expect(text).not_to include('Jane Signer')
-      expect(text).not_to include('mailbox')
-      expect(text).not_to include('abc123')
+      send_queued_alerts
+
+      [deliveries.first.to_s, queued].each do |text|
+        expect(text).not_to include('jane.signer@example.com')
+        expect(text).not_to include('Jane Signer')
+        expect(text).not_to include('mailbox')
+        expect(text).not_to include('abc123')
+      end
     end
 
     it 'leaves the id lines out when the job has no submission or submitter id' do
       job = { 'class' => 'ReindexAllSearchEntriesJob', 'queue' => 'default', 'args' => [] }
 
       described_class.job_died(job, RuntimeError.new('boom'))
+      send_queued_alerts
 
       body = deliveries.first.body.to_s
 
@@ -109,6 +133,7 @@ RSpec.describe BobJobAlert do
       }
 
       described_class.job_died(job, exception)
+      send_queued_alerts
 
       mail = deliveries.first
 
@@ -124,6 +149,7 @@ RSpec.describe BobJobAlert do
               'args' => [{ 'submitter_id' => '9', 'submission_id' => 5, 'is_last' => true }] }
 
       described_class.job_died(job, exception)
+      send_queued_alerts
 
       expect(deliveries.first.body.to_s).to include("Submission id: 5\nSubmitter id: 9\n")
     end
@@ -133,6 +159,7 @@ RSpec.describe BobJobAlert do
               'error_class' => 'Net::SMTPFatalError' }
 
       described_class.job_died(job, nil)
+      send_queued_alerts
 
       body = deliveries.first.body.to_s
 
@@ -146,6 +173,9 @@ RSpec.describe BobJobAlert do
       result = described_class.job_failed(exception, { context: 'Job raised exception', job: })
 
       expect(result).to be(true)
+
+      send_queued_alerts
+
       expect(deliveries.size).to eq(1)
       expect(deliveries.first.subject).to eq('bob-sign background job failing: SendSubmitterInvitationEmailJob')
       expect(deliveries.first.body.to_s).to include(
@@ -153,7 +183,7 @@ RSpec.describe BobJobAlert do
       )
     end
 
-    it 'does not send a retrying alert at any other retry_count or for other error contexts' do
+    it 'does not queue a retrying alert at any other retry_count or for other error contexts' do
       results = [nil, 0, 1, 3, 12].map do |count|
         job = count.nil? ? invitation_job.except('retry_count') : invitation_job.merge('retry_count' => count)
 
@@ -167,25 +197,103 @@ RSpec.describe BobJobAlert do
       expect(described_class.job_failed(exception, { context: 'Error calling death handler', job: })).to be(false)
       expect(described_class.job_failed(exception, { context: 'Job raised exception' })).to be(false)
       expect(described_class.job_failed(exception, nil)).to be(false)
+      expect(alert_jobs).to be_empty
       expect(deliveries).to be_empty
     end
   end
 
+  describe 'queued, not sent, by the handler' do
+    it 'queues one BobJobAlertJob (retry: false, queue bob_alerts) and does no SMTP work or database read' do
+      allow(BobAlertMailer).to receive(:job_failure).and_call_original
+      queries = []
+      callback = ->(*, payload) { queries << payload[:sql] }
+
+      ActiveSupport::Notifications.subscribed(callback, 'sql.active_record') do
+        expect(described_class.job_died(invitation_job, exception)).to be(true)
+      end
+
+      expect(queries).to be_empty
+      expect(deliveries).to be_empty
+      expect(BobAlertMailer).not_to have_received(:job_failure)
+
+      expect(alert_jobs.size).to eq(1)
+
+      queued = alert_jobs.first
+
+      expect(queued['queue']).to eq('bob_alerts')
+      expect(queued['retry']).to be(false)
+      expect(queued['args']).to eq([{ 'status' => 'dead', 'job_class' => 'SendSubmitterInvitationEmailJob',
+                                      'queue' => 'default', 'error_class' => 'ArgumentError',
+                                      'submitter_id' => '42' }])
+      expect(queued['args'].to_json).not_to include(alert_email)
+    end
+
+    it 'lists the bob_alerts queue at weight 1 in config/sidekiq.yml' do
+      queues = YAML.load_file(Rails.root.join('config/sidekiq.yml'))['queues']
+
+      expect(queues).to include(['bob_alerts', 1])
+      expect(BobJobAlertJob.get_sidekiq_options).to include('queue' => 'bob_alerts', 'retry' => false)
+    end
+
+    it 'queues with Sidekiq.strict_args! on: string keys and string values only' do
+      expect(Sidekiq::Config::DEFAULTS[:on_complex_arguments]).to eq(:raise)
+      expect { BobJobAlertJob.perform_async({ status: :dead }) }.to raise_error(ArgumentError)
+
+      job = { 'class' => 'ProcessSubmitterCompletionJob', 'queue' => 'default',
+              'args' => [{ 'submitter_id' => 9, 'submission_id' => 5 }] }
+
+      expect(described_class.job_failed(exception, { context: 'Job raised exception',
+                                                     job: job.merge('retry_count' => 2) })).to be(true)
+
+      args = alert_jobs.last['args']
+
+      expect(args).to eq([{ 'status' => 'retrying', 'job_class' => 'ProcessSubmitterCompletionJob',
+                            'queue' => 'default', 'error_class' => 'ArgumentError',
+                            'submission_id' => '5', 'submitter_id' => '9' }])
+      expect(args.first.keys + args.first.values).to all(be_a(String))
+    end
+
+    it 'reads BOB_ALERT_EMAIL when the alert job runs, and drops the alert if it is unset then' do
+      described_class.job_died(invitation_job, exception)
+      ENV.delete('BOB_ALERT_EMAIL')
+
+      expect(BobJobAlertJob.new.perform(alert_jobs.first['args'].first)).to be(false)
+      expect(deliveries).to be_empty
+
+      ENV['BOB_ALERT_EMAIL'] = 'other@example.com'
+      send_queued_alerts
+
+      expect(deliveries.map(&:to)).to eq([['other@example.com']])
+    end
+
+    it 'drops a queued alert with an unknown status, logging it' do
+      allow(Rails.logger).to receive(:error)
+
+      expect(BobJobAlertJob.new.perform({ 'status' => 'other', 'job_class' => 'X' })).to be(false)
+      expect(deliveries).to be_empty
+      expect(Rails.logger).to have_received(:error).with('BobJobAlert: alert not sent (ArgumentError)')
+    end
+  end
+
   describe 'rate-limited' do
-    it 'sends one email per job class per hour, using a Redis key set with NX and a one-hour expiry' do
+    it 'queues one alert per job class per hour, using a Redis key set with NX and a one-hour expiry' do
       described_class.job_died(invitation_job, exception)
       described_class.job_died(invitation_job.merge('args' => [{ 'submitter_id' => 43 }]), exception)
       described_class.job_failed(exception, { context: 'Job raised exception',
                                               job: invitation_job.merge('retry_count' => 2) })
 
+      expect(alert_jobs.size).to eq(1)
+      expect(redis_commands.first).to eq(['SET', claim_key, '1', 'NX', 'EX', 3600])
+
+      send_queued_alerts
+
       expect(deliveries.size).to eq(1)
-      expect(redis_commands.first)
-        .to eq(['SET', 'bob:job_alert:SendSubmitterInvitationEmailJob', '1', 'NX', 'EX', 3600])
     end
 
     it 'still sends for a different job class inside the same hour' do
       described_class.job_died(invitation_job, exception)
       described_class.job_died(invitation_job.merge('class' => 'ProcessSubmitterCompletionJob'), exception)
+      send_queued_alerts
 
       expect(deliveries.map(&:subject)).to eq([
                                                 'bob-sign background job dead: SendSubmitterInvitationEmailJob',
@@ -197,16 +305,19 @@ RSpec.describe BobJobAlert do
       described_class.job_died(invitation_job, exception)
       redis_keys.clear
       described_class.job_died(invitation_job, exception)
+      send_queued_alerts
 
       expect(deliveries.size).to eq(2)
     end
 
-    it 'falls back to Rails.cache when Redis cannot be reached, still one email per hour' do
+    it 'falls back to Rails.cache when Redis cannot be reached, still one alert per hour' do
       allow(Sidekiq).to receive(:redis).and_raise(RedisClient::CannotConnectError)
       allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new)
 
       expect(described_class.job_died(invitation_job, exception)).to be(true)
       expect(described_class.job_died(invitation_job, exception)).to be(false)
+
+      send_queued_alerts
 
       expect(deliveries.size).to eq(1)
     end
@@ -220,6 +331,7 @@ RSpec.describe BobJobAlert do
       expect(described_class.job_failed(exception, { context: 'Job raised exception',
                                                      job: invitation_job.merge('retry_count' => 2) })).to be(false)
 
+      expect(alert_jobs).to be_empty
       expect(deliveries).to be_empty
       expect(Sidekiq).not_to have_received(:redis)
     end
@@ -228,20 +340,23 @@ RSpec.describe BobJobAlert do
       ENV['BOB_ALERT_EMAIL'] = '  '
 
       expect(described_class.job_died(invitation_job, exception)).to be(false)
+      expect(alert_jobs).to be_empty
       expect(deliveries).to be_empty
     end
   end
 
   describe 'mailer failure' do
-    it 'returns false without raising when delivery fails' do
+    it 'logs and does not raise when delivery fails in the alert job' do
       allow_any_instance_of(Mail::Message).to receive(:deliver!).and_raise(Net::ReadTimeout)
       allow(Rails.logger).to receive(:error)
 
-      expect(described_class.job_died(invitation_job, exception)).to be(false)
-      expect(Rails.logger).to have_received(:error).with('BobJobAlert: alert not sent (Net::ReadTimeout)')
+      expect(described_class.job_died(invitation_job, exception)).to be(true)
+      expect(BobJobAlertJob.new.perform(alert_jobs.first['args'].first)).to be(false)
+      expect { send_queued_alerts }.not_to raise_error
+      expect(Rails.logger).to have_received(:error).with('BobJobAlert: alert not sent (Net::ReadTimeout)').twice
     end
 
-    it 'keeps the hour claim after a failed send, so a second failure in the hour sends nothing' do
+    it 'keeps the hour claim after a failed send, so a second failure in the hour queues nothing' do
       attempts = 0
       allow_any_instance_of(Mail::Message).to receive(:deliver!).and_wrap_original do |original, *args|
         attempts += 1
@@ -250,22 +365,27 @@ RSpec.describe BobJobAlert do
         original.call(*args)
       end
 
+      expect(described_class.job_died(invitation_job, exception)).to be(true)
+      send_queued_alerts
       expect(described_class.job_died(invitation_job, exception)).to be(false)
-      expect(described_class.job_died(invitation_job, exception)).to be(false)
+      send_queued_alerts
 
       expect(attempts).to eq(1)
       expect(deliveries).to be_empty
-      expect(redis_keys).to have_key('bob:job_alert:SendSubmitterInvitationEmailJob')
+      expect(redis_keys).to have_key(claim_key)
+      expect(redis_commands.map(&:first)).not_to include('DEL')
     end
 
-    it 'returns false without raising when building the email fails' do
+    it 'does not raise when building the email fails in the alert job' do
       allow(BobAlertMailer).to receive(:job_failure).and_raise(KeyError, 'SMTP_FROM')
 
-      expect(described_class.job_died(invitation_job, exception)).to be(false)
+      expect(described_class.job_died(invitation_job, exception)).to be(true)
       expect(described_class.job_failed(exception, { context: 'Job raised exception',
                                                      job: invitation_job.merge('retry_count' => 2,
                                                                                'class' => 'OtherJob') }))
-        .to be(false)
+        .to be(true)
+      expect { send_queued_alerts }.not_to raise_error
+      expect(deliveries).to be_empty
     end
 
     it 'returns false without raising when both Redis and the cache fail' do
@@ -273,12 +393,82 @@ RSpec.describe BobJobAlert do
       allow(Rails.cache).to receive(:write).and_raise(IOError)
 
       expect(described_class.job_died(invitation_job, exception)).to be(false)
+      expect(alert_jobs).to be_empty
       expect(deliveries).to be_empty
     end
   end
 
+  describe 'alert job failures' do
+    it 'never alerts on a failing BobJobAlertJob, from either handler, and takes no claim' do
+      alert_job = { 'class' => 'BobJobAlertJob', 'queue' => 'bob_alerts', 'retry' => false,
+                    'args' => [{ 'status' => 'dead', 'job_class' => 'SendSubmitterInvitationEmailJob' }] }
+
+      expect(described_class.job_died(alert_job, Net::ReadTimeout.new)).to be(false)
+      expect(described_class.job_failed(Net::ReadTimeout.new, { context: 'Job raised exception',
+                                                               job: alert_job.merge('retry_count' => 2) }))
+        .to be(false)
+
+      expect(alert_jobs).to be_empty
+      expect(redis_commands).to be_empty
+    end
+  end
+
+  describe 'enqueue failure' do
+    before { allow(Rails.logger).to receive(:error) }
+
+    it 'is swallowed and logged when Redis is down or an argument is bad' do
+      [RedisClient::CannotConnectError, ArgumentError].each do |error|
+        allow(BobJobAlertJob).to receive(:perform_async).and_raise(error)
+
+        expect { expect(described_class.job_died(invitation_job, exception)).to be(false) }.not_to raise_error
+        expect(Rails.logger).to have_received(:error).with("BobJobAlert: alert not queued (#{error.name})")
+      end
+
+      expect(deliveries).to be_empty
+    end
+
+    it 'releases the Redis claim it just took, so the next failure of that class can alert' do
+      allow(BobJobAlertJob).to receive(:perform_async).and_raise(RedisClient::CannotConnectError)
+
+      described_class.job_died(invitation_job, exception)
+
+      expect(redis_commands).to eq([['SET', claim_key, '1', 'NX', 'EX', 3600], ['DEL', claim_key]])
+      expect(redis_keys).not_to have_key(claim_key)
+
+      allow(BobJobAlertJob).to receive(:perform_async).and_call_original
+
+      expect(described_class.job_died(invitation_job, exception)).to be(true)
+      expect(alert_jobs.size).to eq(1)
+    end
+
+    it 'releases a Rails.cache fallback claim with Rails.cache.delete' do
+      cache = ActiveSupport::Cache::MemoryStore.new
+      allow(Sidekiq).to receive(:redis).and_raise(RedisClient::CannotConnectError)
+      allow(Rails).to receive(:cache).and_return(cache)
+      allow(cache).to receive(:delete).and_call_original
+      allow(BobJobAlertJob).to receive(:perform_async).and_raise(RedisClient::CannotConnectError)
+
+      expect(described_class.job_died(invitation_job, exception)).to be(false)
+      expect(cache).to have_received(:delete).with(claim_key)
+      expect(cache.exist?(claim_key)).to be(false)
+    end
+
+    it 'logs and keeps the claim when the release fails too' do
+      allow(BobJobAlertJob).to receive(:perform_async).and_raise(RedisClient::CannotConnectError)
+      failing_redis_commands << 'DEL'
+
+      expect { expect(described_class.job_died(invitation_job, exception)).to be(false) }.not_to raise_error
+      expect(redis_keys).to have_key(claim_key)
+      expect(Rails.logger).to have_received(:error)
+        .with('BobJobAlert: claim not released (RedisClient::CannotConnectError)')
+      expect(Rails.logger).to have_received(:error)
+        .with('BobJobAlert: alert not queued (RedisClient::CannotConnectError)')
+    end
+  end
+
   describe 'Sidekiq hooks' do
-    let(:config) { Sidekiq::Config.new }
+    # Fresh handler arrays: Sidekiq::Config.new otherwise shares them with every config.
+    let(:config) { Sidekiq::Config.new(error_handlers: [], death_handlers: []) }
 
     before do
       allow(Sidekiq).to receive(:configure_server).and_yield(config)
@@ -299,7 +489,7 @@ RSpec.describe BobJobAlert do
       expect(config.error_handlers.size).to eq(error_count + 1)
     end
 
-    it 'emails from the death handler and from the error handler at retry_count 3' do
+    it 'queues alerts from the death handler and from the error handler at retry_count 3' do
       load_initializer
 
       config.death_handlers.last.call(invitation_job, exception)
@@ -307,12 +497,17 @@ RSpec.describe BobJobAlert do
                                                    job: invitation_job.merge('class' => 'OtherJob',
                                                                              'retry_count' => 2) }, config)
 
+      expect(deliveries).to be_empty
+
+      send_queued_alerts
+
       expect(deliveries.map(&:subject)).to eq(['bob-sign background job dead: SendSubmitterInvitationEmailJob',
                                                'bob-sign background job failing: OtherJob'])
     end
 
     it 'does not raise from either handler when the alert fails' do
       load_initializer
+      allow(BobJobAlertJob).to receive(:perform_async).and_raise(StandardError)
       allow(BobAlertMailer).to receive(:job_failure).and_raise(StandardError)
 
       expect { config.death_handlers.last.call(invitation_job, exception) }.not_to raise_error
@@ -320,6 +515,163 @@ RSpec.describe BobJobAlert do
         config.error_handlers.last.call(exception, { context: 'Job raised exception',
                                                      job: invitation_job.merge('retry_count' => 2) }, config)
       end.not_to raise_error
+    end
+  end
+
+  # A failing job run through Sidekiq's real Processor and JobRetry, with Sidekiq::Testing
+  # disabled, over a stand-in Redis connection that records every command. No Redis server.
+  describe 'through Sidekiq JobRetry with testing disabled' do
+    let(:recorded) { [] }
+    let(:embed_config) { Sidekiq::Config.new(error_handlers: [], death_handlers: []) }
+    let(:redis_pool) do
+      log = recorded
+      keys = {}
+      connection = Class.new do
+        define_method(:call) do |*command|
+          log << command
+          name, key = command
+
+          case name.to_s.upcase
+          when 'SET'
+            next nil if keys.key?(key)
+
+            keys[key] = true
+            'OK'
+          when 'DEL' then keys.delete(key) ? 1 : 0
+          end
+        end
+        define_method(:pipelined) do |&block|
+          block.call(self)
+          []
+        end
+        define_method(:multi) do |&block|
+          block.call(self)
+          []
+        end
+        # zadd, lpush, sadd and the rest, as Sidekiq's Redis adapter sends them.
+        define_method(:method_missing) do |name, *args|
+          log << [name.to_s, *args]
+          1
+        end
+        define_method(:respond_to_missing?) { |*| true }
+      end.new
+
+      Object.new.tap { |pool| pool.define_singleton_method(:with) { |&block| block.call(connection) } }
+    end
+
+    let(:failing_job_class) do
+      Class.new do
+        include Sidekiq::Job
+
+        def perform(*)
+          raise ArgumentError, 'boom for jane.signer@example.com'
+        end
+      end
+    end
+
+    let(:job) do
+      { 'class' => 'BobAlertSpecFailingJob', 'queue' => 'default', 'jid' => 'job1', 'retry' => true,
+        'args' => [{ 'submission_id' => 5 }] }
+    end
+
+    around do |example|
+      previous_pool = Thread.current[:sidekiq_redis_pool]
+      Thread.current[:sidekiq_redis_pool] = redis_pool
+      Sidekiq::Testing.disable! { example.run }
+    ensure
+      Thread.current[:sidekiq_redis_pool] = previous_pool
+    end
+
+    before do
+      stub_const('BobAlertSpecFailingJob', failing_job_class)
+      allow(Sidekiq).to receive(:default_configuration).and_return(embed_config)
+      allow(Sidekiq).to receive(:redis).and_call_original
+      embed_config.logger = Rails.logger
+
+      # As lib/puma/plugin/sidekiq_embed.rb does.
+      Sidekiq.configure_embed do |config|
+        config.queues = YAML.load_file(Rails.root.join('config/sidekiq.yml'))['queues']
+        config[:max_retries] = 13
+      end
+    end
+
+    # Sidekiq::Processor#process, as a processor thread runs it for a fetched job; it
+    # re-raises the job's error after the retry or Dead entry and the handlers.
+    def run_job(job, error = ArgumentError)
+      processor = Sidekiq::Processor.new(embed_config.default_capsule)
+      unit_of_work = Struct.new(:job, :queue_name, :acknowledge)
+
+      expect { processor.send(:process, unit_of_work.new(Sidekiq.dump_json(job), job['queue'])) }
+        .to raise_error(error)
+    end
+
+    def commands(name, first_arg = nil)
+      recorded.select { |cmd| cmd.first.to_s.casecmp?(name) && (first_arg.nil? || cmd[1] == first_arg) }
+    end
+
+    def queued_alert_payloads
+      commands('lpush', 'queue:bob_alerts').flat_map { |cmd| Array(cmd[2]) }.map { |json| JSON.parse(json) }
+    end
+
+    it 'installs the handlers through Sidekiq.configure_embed, once, and loads the bob_alerts queue' do
+      expect(embed_config[:bob_job_alert_installed]).to be(true)
+      expect(embed_config.death_handlers.size).to eq(1)
+      expect(embed_config.error_handlers.size).to eq(2)
+
+      Sidekiq.configure_embed { |config| config[:max_retries] = 13 }
+
+      expect(embed_config.death_handlers.size).to eq(1)
+      expect(embed_config.error_handlers.size).to eq(2)
+      expect(embed_config.default_capsule.queues).to include('bob_alerts')
+    end
+
+    it 'queues exactly one alert job on the 4th failed run, and none on the first three' do
+      [nil, 0, 1].each do |count|
+        run_job(count.nil? ? job : job.merge('retry_count' => count))
+      end
+
+      expect(commands('zadd', 'retry').size).to eq(3)
+      expect(queued_alert_payloads).to be_empty
+
+      run_job(job.merge('retry_count' => 2))
+
+      expect(commands('zadd', 'retry').size).to eq(4)
+      expect(commands('set').map { |cmd| cmd[1] }).to eq(['bob:job_alert:BobAlertSpecFailingJob'])
+
+      payloads = queued_alert_payloads
+
+      expect(payloads.size).to eq(1)
+      expect(payloads.first).to include('class' => 'BobJobAlertJob', 'queue' => 'bob_alerts', 'retry' => false)
+      expect(payloads.first['args']).to eq([{ 'status' => 'retrying', 'job_class' => 'BobAlertSpecFailingJob',
+                                              'queue' => 'default', 'error_class' => 'ArgumentError',
+                                              'submission_id' => '5' }])
+      expect(commands('lpush').to_s).not_to include('jane.signer@example.com', alert_email)
+      expect(deliveries).to be_empty
+    end
+
+    it 'queues exactly one alert job when a job with no retries left enters the Dead set' do
+      run_job(job.merge('retry_count' => 12))
+
+      expect(commands('zadd', 'dead').size).to eq(1)
+      expect(commands('zadd', 'retry')).to be_empty
+
+      payloads = queued_alert_payloads
+
+      expect(payloads.size).to eq(1)
+      expect(payloads.first['args'].first).to include('status' => 'dead', 'job_class' => 'BobAlertSpecFailingJob')
+      expect(deliveries).to be_empty
+    end
+
+    it 'queues no alert and takes no claim when the alert job itself fails' do
+      allow_any_instance_of(BobJobAlertJob).to receive(:perform).and_raise(Net::ReadTimeout)
+
+      run_job({ 'class' => 'BobJobAlertJob', 'queue' => 'bob_alerts', 'jid' => 'alert1', 'retry' => false,
+                'args' => [{ 'status' => 'dead', 'job_class' => 'SendSubmitterInvitationEmailJob' }] },
+              Net::ReadTimeout)
+
+      expect(queued_alert_payloads).to be_empty
+      expect(commands('set')).to be_empty
+      expect(commands('zadd')).to be_empty
     end
   end
 end
