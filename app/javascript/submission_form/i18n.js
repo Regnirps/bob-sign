@@ -1,4 +1,5 @@
 const en = {
+  search: 'Search',
   step: 'Step',
   form_progress: 'Form progress',
   close: 'Close',
@@ -120,6 +121,7 @@ const en = {
 }
 
 const es = {
+  search: 'Buscar',
   step: 'Paso',
   form_progress: 'Progreso del formulario',
   close: 'Cerrar',
@@ -241,6 +243,7 @@ const es = {
 }
 
 const it = {
+  search: 'Cerca',
   step: 'Passo',
   form_progress: 'Progresso del modulo',
   close: 'Chiudi',
@@ -362,6 +365,7 @@ const it = {
 }
 
 const de = {
+  search: 'Suchen',
   step: 'Schritt',
   form_progress: 'Formularfortschritt',
   close: 'Schließen',
@@ -483,6 +487,7 @@ const de = {
 }
 
 const fr = {
+  search: 'Rechercher',
   step: 'Étape',
   form_progress: 'Progression du formulaire',
   close: 'Fermer',
@@ -604,6 +609,7 @@ const fr = {
 }
 
 const pl = {
+  search: 'Szukaj',
   step: 'Krok',
   form_progress: 'Postęp formularza',
   close: 'Zamknij',
@@ -725,6 +731,7 @@ const pl = {
 }
 
 const uk = {
+  search: 'Пошук',
   step: 'Крок',
   form_progress: 'Прогрес форми',
   close: 'Закрити',
@@ -846,6 +853,7 @@ const uk = {
 }
 
 const cs = {
+  search: 'Hledat',
   step: 'Krok',
   form_progress: 'Průběh formuláře',
   close: 'Zavřít',
@@ -967,6 +975,7 @@ const cs = {
 }
 
 const pt = {
+  search: 'Pesquisar',
   step: 'Passo',
   form_progress: 'Progresso do formulário',
   close: 'Fechar',
@@ -1088,6 +1097,7 @@ const pt = {
 }
 
 const he = {
+  search: 'חיפוש',
   step: 'שלב',
   form_progress: 'התקדמות הטופס',
   close: 'סגור',
@@ -1209,6 +1219,7 @@ const he = {
 }
 
 const nl = {
+  search: 'Zoeken',
   step: 'Stap',
   form_progress: 'Formuliervoortgang',
   close: 'Sluiten',
@@ -1330,6 +1341,7 @@ const nl = {
 }
 
 const ar = {
+  search: 'بحث',
   step: 'خطوة',
   form_progress: 'تقدم النموذج',
   close: 'إغلاق',
@@ -1451,6 +1463,7 @@ const ar = {
 }
 
 const ko = {
+  search: '검색',
   step: '단계',
   form_progress: '양식 진행',
   close: '닫기',
@@ -1572,6 +1585,7 @@ const ko = {
 }
 
 const ja = {
+  search: '検索',
   step: 'ステップ',
   form_progress: 'フォームの進捗',
   close: '閉じる',
