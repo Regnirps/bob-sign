@@ -87,3 +87,13 @@ button[disabled] .enabled, button.btn-disabled .enabled {
   --nf: 9.4 86% 44.9%;
   --nc: 42.9 22.6% 93.9%;
 }
+
+::highlight(form-search) {
+  background-color: #ffff00;
+  color: #000000;
+}
+
+::highlight(form-search-current) {
+  background-color: #ff9632;
+  color: #000000;
+}
