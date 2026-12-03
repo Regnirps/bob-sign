@@ -23,8 +23,10 @@ RSpec.describe ApplicationMailer do
     mail.html_part ? mail.html_part.body.to_s : mail.body.to_s
   end
 
-  def logo_imgs(html)
-    Nokogiri::HTML(html).css(%(img[src$="#{BobBrand::EMAIL_LOGO_PATH}"]))
+  def logo_imgs(html_or_doc)
+    doc = html_or_doc.is_a?(String) ? Nokogiri::HTML(html_or_doc) : html_or_doc
+
+    doc.css(%(img[src$="#{BobBrand::EMAIL_LOGO_PATH}"]))
   end
 
   def text_of(mail)
@@ -33,7 +35,8 @@ RSpec.describe ApplicationMailer do
 
   def expect_logo_header(mail, host: app_host)
     html = html_of(mail)
-    imgs = logo_imgs(html)
+    doc = Nokogiri::HTML(html)
+    imgs = logo_imgs(doc)
 
     expect(imgs.size).to eq(1)
 
@@ -45,8 +48,7 @@ RSpec.describe ApplicationMailer do
     expect(img['style']).to include('width: 120px', 'height: auto')
     expect(img.ancestors('div').first['style']).to include('text-align: left')
 
-    body = Nokogiri::HTML(html).at('body')
-    first_element = body.element_children.first
+    first_element = doc.at('body').element_children.first
 
     expect(first_element.at('img')).to eq(img)
     expect(html).to include('Powered by')
