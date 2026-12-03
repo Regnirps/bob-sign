@@ -1,7 +1,14 @@
 # frozen_string_literal: true
 
 # BOB Pro addition (SEC-3): emails BOB_ALERT_EMAIL when a background job dies, or when a
-# job's retry_count reaches 3, so a failing signing email or completion job is not silent.
+# job's retry_count reaches 3, so a failing completion job (or other non-mail failure) is
+# not silent.
+#
+# Limit: the alert is sent through the same mail path (ApplicationMailer, same SMTP) as the
+# emails it reports on. So SMTP failures (bad credentials, an outage, a missing SMTP_FROM)
+# and a missing SMTP setup (mail goes to :test delivery and is dropped) are NOT alerted: the
+# alert fails the same way, and only the log line "BobJobAlert: alert not sent (<Class>)"
+# remains.
 #
 # - Nothing is sent while BOB_ALERT_EMAIL is unset or blank.
 # - At most one email per job class per hour. The claim is a Redis key set with NX and a
