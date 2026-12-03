@@ -29,13 +29,17 @@ RSpec.describe ReplaceEmailVariables do
     end
 
     it 'falls back the same way in HTML' do
-      expect(described_class.call('<p>Hi {submitter.first_name},</p>', submitter: submitter_named(nil),
-                                                                         html_escape: true)).to eq('<p>Hi there,</p>')
+      submitter = submitter_named(nil)
+      text = described_class.call('<p>Hi {submitter.first_name},</p>', submitter:, html_escape: true)
+
+      expect(text).to eq('<p>Hi there,</p>')
     end
 
     it 'still escapes a real first name in HTML' do
-      expect(described_class.call('Hi {submitter.first_name},', submitter: submitter_named('<b>Ada</b> L'),
-                                                                 html_escape: true)).to eq('Hi &lt;b&gt;Ada&lt;/b&gt;,')
+      submitter = submitter_named('<b>Ada</b> L')
+      text = described_class.call('Hi {submitter.first_name},', submitter:, html_escape: true)
+
+      expect(text).to eq('Hi &lt;b&gt;Ada&lt;/b&gt;,')
     end
   end
 

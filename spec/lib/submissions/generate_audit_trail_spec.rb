@@ -31,6 +31,12 @@ RSpec.describe Submissions::GenerateAuditTrail do
     create(:submission_event, submission:, submitter: waiting, event_type: 'view_form',
                               event_timestamp: signed_at + 1.hour)
 
+    # Uploaded documents carry a SHA256 (Templates::CreateAttachments); the template factory skips it.
+    template.documents.each do |document|
+      sha256 = Base64.urlsafe_encode64(Digest::SHA256.digest(document.download))
+      document.blob.update!(metadata: document.blob.metadata.merge('sha256' => sha256))
+    end
+
     Submissions::GenerateResultAttachments.call(signer)
   end
 
@@ -89,7 +95,17 @@ RSpec.describe Submissions::GenerateAuditTrail do
       expect(I18n.t('bob_audit_log_sha256_note')).to include('SHA256', 'base64url')
     end
 
-    it 'leaves the note out when a value is the storage checksum rather than a SHA256' do
+    it 'leaves the note out when an original is the storage checksum rather than a SHA256' do
+      original = template.documents.first
+      original.blob.update!(metadata: original.blob.metadata.except('sha256'))
+
+      text = text_of(build_pdf)
+
+      expect(text).to include(original.checksum)
+      expect(text).not_to include('SHA256 fingerprints')
+    end
+
+    it 'leaves the note out when a result is the storage checksum rather than a SHA256' do
       result = signer.documents.reload.first
       result.blob.update!(metadata: result.blob.metadata.except('sha256'))
 
