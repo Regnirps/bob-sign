@@ -88,6 +88,56 @@ RSpec.describe Submissions::GenerateAuditTrail do
       expect(text).to include('it should match Result')
     end
 
+    it 'points at the signed document listed beside the value, since emailed copies can be renamed' do
+      text = text_of(build_pdf)
+
+      expect(text).to include('Result: the signed document listed beside it (the emailed copy may have a ' \
+                              'different file name).')
+      expect(text).not_to include('named beside it')
+    end
+
+    context 'when the account combines completed documents and the audit log' do
+      let(:combined_note) do
+        'Result values are for the individual signed documents; this combined file is signed separately.'
+      end
+
+      before do
+        create(:account_config, account:, key: AccountConfig::COMBINE_PDF_RESULT_KEY, value: true)
+      end
+
+      it 'replaces the fingerprint note with one saying the values are for the individual documents' do
+        text = text_of(build_pdf)
+
+        expect(I18n.t('bob_audit_log_combined_note')).to eq(combined_note)
+        expect(text).to include(combined_note)
+        expect(text).not_to include('SHA256 fingerprints')
+        expect(text).not_to include('it should match Result')
+        expect(text).to include(signer.documents.reload.first.metadata['sha256'])
+      end
+
+      it 'keeps the fingerprint note when the template has a verification field, so documents stay separate' do
+        verification_field = { 'uuid' => SecureRandom.uuid, 'type' => 'verification', 'name' => 'Verify ID',
+                               'submitter_uuid' => signer.uuid, 'areas' => [] }
+        submission.update!(template_fields: submission.template_fields + [verification_field])
+
+        text = text_of(build_pdf)
+
+        expect(text.scan('SHA256 fingerprints').size).to eq(1)
+        expect(text).not_to include(combined_note)
+      end
+    end
+
+    context 'when the account does not combine documents' do
+      it 'shows the fingerprint note and not the combined note, also with the setting saved as off' do
+        create(:account_config, account:, key: AccountConfig::COMBINE_PDF_RESULT_KEY, value: false)
+
+        text = text_of(build_pdf)
+
+        expect(text.scan('SHA256 fingerprints').size).to eq(1)
+        expect(text).not_to include('this combined file is signed separately')
+      end
+    end
+
     it 'describes the values accurately: base64url of the SHA256 of the signed file' do
       result = signer.documents.reload.first
 
