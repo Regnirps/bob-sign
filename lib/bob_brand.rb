@@ -11,6 +11,9 @@ module BobBrand
   LOGO_PATH = '/bob-logo.svg'
   LOGO_WIDTH = 250.03
   LOGO_HEIGHT = 99.9
+  # Email clients such as Gmail do not show SVG, so emails use this PNG (501x201).
+  EMAIL_LOGO_PATH = '/bob-logo-email.png'
+  EMAIL_LOGO_WIDTH = 120
 
   # DocuSeal's additional terms (Section 7(b) of the AGPL) require keeping the
   # original DocuSeal attribution in interactive user interfaces.
