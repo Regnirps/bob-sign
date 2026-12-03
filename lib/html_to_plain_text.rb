@@ -47,6 +47,9 @@ module HtmlToPlainText
     case node.name
     when 'br'
       "\n"
+    when 'hr'
+      # BOB Pro: a horizontal rule (the email footer's divider) reads as --- in plain text.
+      "---\n\n"
     when 'p', 'div'
       inner = process_nodes(node, line_length)
       inner.strip.empty? ? '' : "#{inner}\n\n"

@@ -29,6 +29,10 @@ module ReplaceEmailVariables
 
   ESCAPED_BRACES = "\u{E000}\u{E001}"
 
+  # BOB Pro: {submitter.first_name} for a signer with no name, so "Hi {submitter.first_name},"
+  # reads "Hi there,".
+  SUBMITTER_FIRST_NAME_FALLBACK = 'there'
+
   EMAIL_HOST = ENV.fetch('EMAIL_HOST', nil)
 
   module_function
@@ -47,7 +51,9 @@ module ReplaceEmailVariables
     text = replace(text, SUBMISSION_ID, html_escape:) { submitter.submission.id }
     text = replace(text, SUBMITTER_EMAIL, html_escape:) { submitter.email }
     text = replace(text, SUBMITTER_NAME, html_escape:) { submitter.name || submitter.email || submitter.phone }
-    text = replace(text, SUBMITTER_FIRST_NAME, html_escape:) { submitter.first_name }
+    text = replace(text, SUBMITTER_FIRST_NAME, html_escape:) do
+      submitter.first_name.presence || SUBMITTER_FIRST_NAME_FALLBACK
+    end
     text = replace(text, SUBMITTER_LINK, html_escape:) { build_submitter_link(submitter, tracking_event_type) }
     text = replace(text, SUBMISSION_LINK, html_escape:) do
       submitter.submission ? build_submission_link(submitter.submission) : ''
