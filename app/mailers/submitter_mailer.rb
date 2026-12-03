@@ -113,7 +113,7 @@ class SubmitterMailer < ApplicationMailer
     I18n.with_locale(@current_account.locale) do
       subject =
         ReplaceEmailVariables.call(@subject.presence || I18n.t(:template_name_has_been_completed_by_submitters),
-                                   submitter:)
+                                   submitter:, email: true)
 
       mail(from: from_address_for_submitter(submitter),
            to: to || normalize_user_email(user),
@@ -169,7 +169,7 @@ class SubmitterMailer < ApplicationMailer
 
     I18n.with_locale(@current_account.locale) do
       subject =
-        @subject.present? ? ReplaceEmailVariables.call(@subject, submitter:) : I18n.t(:your_document_copy)
+        @subject.present? ? ReplaceEmailVariables.call(@subject, submitter:, email: true) : I18n.t(:your_document_copy)
 
       mail(from: from_address_for_submitter(submitter),
            to: to || @submitter.friendly_name,
@@ -259,7 +259,7 @@ class SubmitterMailer < ApplicationMailer
 
   def build_invite_subject(subject, email_config, submitter)
     if email_config || subject
-      ReplaceEmailVariables.call(subject || email_config.value['subject'], submitter:)
+      ReplaceEmailVariables.call(subject || email_config.value['subject'], submitter:, email: true)
     elsif submitter.viewer?
       I18n.t(:you_are_invited_to_view_a_document)
     elsif submitter.with_signature_fields?

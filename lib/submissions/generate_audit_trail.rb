@@ -4,6 +4,8 @@ module Submissions
   module GenerateAuditTrail
     FONT_SIZE = 9
     TEXT_COLOR = '525252'
+    # BOB Pro: lighter grey for the note that explains the hashes.
+    MUTED_TEXT_COLOR = '8a8a8a'
     FONT_PATH = '/fonts/GoNotoKurrent-Regular.ttf'
     FONT_BOLD_PATH = '/fonts/GoNotoKurrent-Bold.ttf'
     FONT_NAME = if File.exist?(FONT_PATH)
@@ -72,9 +74,6 @@ module Submissions
 
     def build_audit_trail(submission)
       account = submission.account
-      verify_url = Rails.application.routes.url_helpers.settings_esign_url(
-        **Docuseal.default_url_options, host: ENV.fetch('EMAIL_HOST', Docuseal.default_url_options[:host])
-      )
 
       page_size =
         if TimeUtils.timezone_abbr(account.timezone, Time.current.beginning_of_year).in?(US_TIMEZONES)
@@ -135,6 +134,8 @@ module Submissions
       timezone = account.timezone
       timezone = last_submitter.timezone || account.timezone if with_submitter_timezone
 
+      time_format = with_timestamp_seconds ? :detailed : :long
+
       composer.page_style(:default, page_size:) do |canvas, style|
         box = canvas.context.box(:media)
         canvas.save_graphics_state do
@@ -194,18 +195,16 @@ module Submissions
                     position: :float, text_align: :right)
       end
 
+      # BOB Pro: no "Verify" link here; it pointed to a settings page that needs a login.
       composer.column(columns: 1) do |column|
         column.text("#{I18n.t('envelope_id')}: #{submission.id}", font_size: 12,
                                                                   padding: [15, 0, 8, 0],
                                                                   position: :float)
-
-        if show_verify?(submission)
-          column.formatted_text([{ link: verify_url, text: I18n.t('verify'), style: :link }],
-                                font_size: 9, padding: [15, 0, 10, 0], position: :float, text_align: :right)
-        end
       end
 
       composer.draw_box(divider)
+
+      all_values_sha256 = true
 
       documents_data = select_attachments(last_submitter).map do |document|
         original_documents = submission.schema_documents.select do |e|
@@ -216,6 +215,10 @@ module Submissions
           e.image? && submission.template_schema.any? do |item|
             item['attachment_uuid'] == e.uuid
           end
+        end
+
+        all_values_sha256 &&= [document, *original_documents.first(CHECKSUM_LIMIT)].all? do |d|
+          d.metadata['sha256'].present?
         end
 
         [
@@ -240,6 +243,13 @@ module Submissions
 
       if documents_data.present?
         composer.table(documents_data, cell_style: { padding: [0, 0, 20, 0], border: { width: 0 } })
+
+        # BOB Pro: say what the values are. Shown only when every value above is a
+        # SHA256 (older files fall back to the storage checksum, which is not).
+        if all_values_sha256
+          composer.text(I18n.t('bob_audit_log_sha256_note'), font_size: 7, fill_color: MUTED_TEXT_COLOR,
+                                                             line_spacing: 1.3, padding: [0, 0, 15, 0])
+        end
 
         composer.draw_box(divider)
       end
@@ -272,6 +282,11 @@ module Submissions
         kba_answers = complete_kba_event.data['answers']
         kba_score = " (#{kba_answers['correct']}/#{kba_answers['asked']})" if kba_answers
 
+        # BOB Pro: when this signer signed, worded like their row in the event log.
+        if submitter.completed_at? && !submitter.viewer? && completed_event.persisted?
+          signed_at = format_event_time(completed_event.event_timestamp, timezone, time_format)
+        end
+
         info_rows = [
           [
             composer.document.layout.formatted_text_box(
@@ -281,7 +296,8 @@ module Submissions
                 },
                 submitter.email && { text: "#{submitter.email.squish}\n", font: [FONT_NAME, { variant: :bold }] },
                 submitter.name && { text: "#{TextUtils.maybe_rtl_reverse(submitter.name.squish)}\n" },
-                submitter.phone && { text: "#{submitter.phone.squish}\n" }
+                submitter.phone && { text: "#{submitter.phone.squish}\n" },
+                signed_at && { text: "#{I18n.t('signed')}: #{signed_at}\n" }
               ].compact_blank, line_spacing: 1.3, padding: [0, 20, 0, 0]
             )
           ],
@@ -530,11 +546,8 @@ module Submissions
           end
         end
 
-        time_format = with_timestamp_seconds ? :detailed : :long
-
         [
-          "#{I18n.l(event.event_timestamp.in_time_zone(timezone), format: time_format)} " \
-          "#{TimeUtils.timezone_abbr(timezone, event.event_timestamp)}",
+          format_event_time(event.event_timestamp, timezone, time_format),
           composer.document.layout.formatted_text_box(text_box)
         ]
       end
@@ -560,8 +573,9 @@ module Submissions
 
     def maybe_add_background(_canvas, _submission, _page_size); end
 
-    def show_verify?(submission)
-      !submission.source.in?(%w[embed api])
+    def format_event_time(timestamp, timezone, time_format)
+      "#{I18n.l(timestamp.in_time_zone(timezone), format: time_format)} " \
+        "#{TimeUtils.timezone_abbr(timezone, timestamp)}"
     end
 
     def add_logo(column, _submission = nil)

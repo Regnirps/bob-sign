@@ -29,12 +29,17 @@ module ReplaceEmailVariables
 
   ESCAPED_BRACES = "\u{E000}\u{E001}"
 
+  # BOB Pro: {submitter.first_name} in an email (email: true) for a signer with no name, so
+  # "Hi {submitter.first_name}," reads "Hi there,". Other uses, such as document filenames,
+  # keep an empty value.
+  SUBMITTER_FIRST_NAME_FALLBACK = 'there'
+
   EMAIL_HOST = ENV.fetch('EMAIL_HOST', nil)
 
   module_function
 
   # rubocop:disable-next Metrics
-  def call(text, submitter:, tracking_event_type: 'click_email', html_escape: false, sig: nil)
+  def call(text, submitter:, tracking_event_type: 'click_email', html_escape: false, sig: nil, email: false)
     text = replace(text, TEMPLATE_NAME, html_escape:) do
       (submitter.template || submitter.submission.template || submitter.submission).name
     end
@@ -47,7 +52,9 @@ module ReplaceEmailVariables
     text = replace(text, SUBMISSION_ID, html_escape:) { submitter.submission.id }
     text = replace(text, SUBMITTER_EMAIL, html_escape:) { submitter.email }
     text = replace(text, SUBMITTER_NAME, html_escape:) { submitter.name || submitter.email || submitter.phone }
-    text = replace(text, SUBMITTER_FIRST_NAME, html_escape:) { submitter.first_name }
+    text = replace(text, SUBMITTER_FIRST_NAME, html_escape:) do
+      submitter.first_name.presence || (SUBMITTER_FIRST_NAME_FALLBACK if email)
+    end
     text = replace(text, SUBMITTER_LINK, html_escape:) { build_submitter_link(submitter, tracking_event_type) }
     text = replace(text, SUBMISSION_LINK, html_escape:) do
       submitter.submission ? build_submission_link(submitter.submission) : ''
