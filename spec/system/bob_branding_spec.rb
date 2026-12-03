@@ -28,7 +28,12 @@ RSpec.describe 'BOB Pro branding' do
     expect(page.title).not_to include('DocuSeal')
     expect_bob_logo
     expect_docuseal_credit_and_source_link
-    expect(page).to have_css("link[rel='icon'][href='/favicon.svg']", visible: :all)
+    expect(page).to have_css("link[rel='icon'][href='/favicon.svg?v=#{BobBrand::ICON_VERSION}']", visible: :all)
+
+    icon_hrefs = all("link[rel='icon'], link[rel='apple-touch-icon']", visible: :all).pluck(:href)
+
+    expect(icon_hrefs.size).to eq(5)
+    expect(icon_hrefs).to all(end_with("?v=#{BobBrand::ICON_VERSION}"))
   end
 
   it 'shows the BOB Pro logo, name and attribution on the dashboard' do
