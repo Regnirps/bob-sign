@@ -88,6 +88,74 @@ RSpec.describe Submissions::GenerateAuditTrail do
       expect(text).to include('it should match Result')
     end
 
+    it 'points at the signed document listed beside the value, since emailed copies can be renamed' do
+      text = text_of(build_pdf)
+
+      expect(text).to include('Result: the signed document listed beside it (the emailed copy may have a ' \
+                              'different file name).')
+      expect(text).not_to include('named beside it')
+    end
+
+    context 'when the account combines completed documents and the audit log' do
+      let(:combined_note) do
+        'Result values are for the individual signed documents. When they are sent as one combined PDF, ' \
+          'that file is signed separately, so its SHA256 matches no Result value.'
+      end
+
+      before do
+        create(:account_config, account:, key: AccountConfig::COMBINE_PDF_RESULT_KEY, value: true)
+      end
+
+      it 'replaces the fingerprint note with one saying the values are for the individual documents' do
+        text = text_of(build_pdf)
+
+        expect(I18n.t('bob_audit_log_combined_note')).to eq(combined_note)
+        expect(text).to include(combined_note)
+        expect(text).not_to include('SHA256 fingerprints')
+        expect(text).not_to include('it should match Result')
+        expect(text).to include(signer.documents.reload.first.metadata['sha256'])
+      end
+
+      it 'prints the same note, true for any copy, in the stored standalone audit log' do
+        waiting.update!(completed_at: signed_at + 2.hours)
+        create(:submission_event, submission:, submitter: waiting, event_type: 'complete_form',
+                                  event_timestamp: signed_at + 2.hours)
+        # The log lists the last signer's documents, as ProcessSubmitterCompletionJob makes them first.
+        Submissions::GenerateResultAttachments.call(waiting.reload)
+
+        attachment = described_class.call(submission.reload)
+        text = text_of(attachment.download)
+
+        expect(attachment.name).to eq('audit_trail')
+        expect(text).to include(waiting.documents.reload.first.metadata['sha256'])
+        expect(text).to include(combined_note)
+        expect(text).not_to include('SHA256 fingerprints')
+        expect(text).not_to include('this combined file')
+      end
+
+      it 'keeps the fingerprint note when the template has a verification field, so documents stay separate' do
+        verification_field = { 'uuid' => SecureRandom.uuid, 'type' => 'verification', 'name' => 'Verify ID',
+                               'submitter_uuid' => signer.uuid, 'areas' => [] }
+        submission.update!(template_fields: submission.template_fields + [verification_field])
+
+        text = text_of(build_pdf)
+
+        expect(text.scan('SHA256 fingerprints').size).to eq(1)
+        expect(text).not_to include(combined_note)
+      end
+    end
+
+    context 'when the account does not combine documents' do
+      it 'shows the fingerprint note and not the combined note, also with the setting saved as off' do
+        create(:account_config, account:, key: AccountConfig::COMBINE_PDF_RESULT_KEY, value: false)
+
+        text = text_of(build_pdf)
+
+        expect(text.scan('SHA256 fingerprints').size).to eq(1)
+        expect(text).not_to include('sent as one combined PDF')
+      end
+    end
+
     it 'describes the values accurately: base64url of the SHA256 of the signed file' do
       result = signer.documents.reload.first
 

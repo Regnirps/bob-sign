@@ -244,11 +244,20 @@ module Submissions
       if documents_data.present?
         composer.table(documents_data, cell_style: { padding: [0, 0, 20, 0], border: { width: 0 } })
 
-        # BOB Pro: say what the values are. Shown only when every value above is a
-        # SHA256 (older files fall back to the storage checksum, which is not).
-        if all_values_sha256
-          composer.text(I18n.t('bob_audit_log_sha256_note'), font_size: 7, fill_color: MUTED_TEXT_COLOR,
-                                                             line_spacing: 1.3, padding: [0, 0, 15, 0])
+        # BOB Pro: say what the values are. When signers get one combined PDF (documents
+        # plus this log), its hash matches no Result value, so say that instead. Otherwise
+        # the note is shown only when every value above is a SHA256 (older files fall back
+        # to the storage checksum, which is not).
+        bob_note_key =
+          if combined_download?(submission)
+            'bob_audit_log_combined_note'
+          elsif all_values_sha256
+            'bob_audit_log_sha256_note'
+          end
+
+        if bob_note_key
+          composer.text(I18n.t(bob_note_key), font_size: 7, fill_color: MUTED_TEXT_COLOR,
+                                              line_spacing: 1.3, padding: [0, 0, 15, 0])
         end
 
         composer.draw_box(divider)
@@ -559,6 +568,21 @@ module Submissions
 
     def sign_reason
       'Signed with DocuSeal.com'
+    end
+
+    # BOB Pro: true when signers receive one combined PDF instead of the separate signed
+    # documents. Same rule as Submitters.select_attachments_for_download: the account's
+    # "Combine completed documents and Audit Log" is on and the template has no
+    # verification field. Unlike that method it does not check submission.completed_at?:
+    # the stored audit log (submission.audit_trail) is generated only for completed
+    # submissions, so the check would change nothing there. The stored log keeps the note
+    # chosen when it was generated, even if the setting is changed later; the combined
+    # note is worded to stay true either way.
+    def combined_download?(submission)
+      AccountConfig.exists?(account_id: submission.account_id,
+                            key: AccountConfig::COMBINE_PDF_RESULT_KEY,
+                            value: true) &&
+        submission.template_fields.to_a.none? { |f| f['type'] == 'verification' }
     end
 
     def select_attachments(submitter)
