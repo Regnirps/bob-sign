@@ -748,7 +748,7 @@ en: &en
   result_sha256: Result SHA256
   generated_at: Generated at
   bob_audit_log_sha256_note: 'Original and Result are SHA256 fingerprints, base64url-encoded. Original: the document before signing. Result: the signed document listed beside it (the emailed copy may have a different file name). To check a copy, compute its SHA256 and base64url-encode it; it should match Result.'
-  bob_audit_log_combined_note: 'Result values are for the individual signed documents; this combined file is signed separately.'
+  bob_audit_log_combined_note: 'Result values are for the individual signed documents. When they are sent as one combined PDF, that file is signed separately, so its SHA256 matches no Result value.'
   email_verification: Email verification
   phone_verification: Phone verification
   session_id: Session ID

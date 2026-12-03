@@ -573,7 +573,11 @@ module Submissions
     # BOB Pro: true when signers receive one combined PDF instead of the separate signed
     # documents. Same rule as Submitters.select_attachments_for_download: the account's
     # "Combine completed documents and Audit Log" is on and the template has no
-    # verification field.
+    # verification field. Unlike that method it does not check submission.completed_at?:
+    # the stored audit log (submission.audit_trail) is generated only for completed
+    # submissions, so the check would change nothing there. The stored log keeps the note
+    # chosen when it was generated, even if the setting is changed later; the combined
+    # note is worded to stay true either way.
     def combined_download?(submission)
       AccountConfig.exists?(account_id: submission.account_id,
                             key: AccountConfig::COMBINE_PDF_RESULT_KEY,

@@ -98,7 +98,8 @@ RSpec.describe Submissions::GenerateAuditTrail do
 
     context 'when the account combines completed documents and the audit log' do
       let(:combined_note) do
-        'Result values are for the individual signed documents; this combined file is signed separately.'
+        'Result values are for the individual signed documents. When they are sent as one combined PDF, ' \
+          'that file is signed separately, so its SHA256 matches no Result value.'
       end
 
       before do
@@ -113,6 +114,20 @@ RSpec.describe Submissions::GenerateAuditTrail do
         expect(text).not_to include('SHA256 fingerprints')
         expect(text).not_to include('it should match Result')
         expect(text).to include(signer.documents.reload.first.metadata['sha256'])
+      end
+
+      it 'prints the same note, true for any copy, in the stored standalone audit log' do
+        waiting.update!(completed_at: signed_at + 2.hours)
+        create(:submission_event, submission:, submitter: waiting, event_type: 'complete_form',
+                                  event_timestamp: signed_at + 2.hours)
+
+        attachment = described_class.call(submission.reload)
+        text = text_of(attachment.download)
+
+        expect(attachment.name).to eq('audit_trail')
+        expect(text).to include(combined_note)
+        expect(text).not_to include('SHA256 fingerprints')
+        expect(text).not_to include('this combined file')
       end
 
       it 'keeps the fingerprint note when the template has a verification field, so documents stay separate' do
@@ -134,7 +149,7 @@ RSpec.describe Submissions::GenerateAuditTrail do
         text = text_of(build_pdf)
 
         expect(text.scan('SHA256 fingerprints').size).to eq(1)
-        expect(text).not_to include('this combined file is signed separately')
+        expect(text).not_to include('sent as one combined PDF')
       end
     end
 
