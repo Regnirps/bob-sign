@@ -14,6 +14,8 @@ module BobBrand
   # Email clients such as Gmail do not show SVG, so emails use this PNG (501x201).
   EMAIL_LOGO_PATH = '/bob-logo-email.png'
   EMAIL_LOGO_WIDTH = 120
+  # Bump whenever the icon files in public/ change, so browsers refetch them despite the long cache headers.
+  ICON_VERSION = '2'
 
   # DocuSeal's additional terms (Section 7(b) of the AGPL) require keeping the
   # original DocuSeal attribution in interactive user interfaces.
