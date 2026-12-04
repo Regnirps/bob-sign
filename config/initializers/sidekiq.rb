@@ -16,8 +16,12 @@ Sidekiq.strict_args!
 Sidekiq.configure_server do |config|
   config.logger.formatter = Sidekiq::Logger::Formatters::JSON.new if ENV['LOG_FORMATTER'] == 'json'
 
-  # BOB Pro (SEC-3): job-failure alert email, see lib/bob_job_alert.rb. Added once per
-  # config; BobJobAlert is looked up only when a job fails, not while the app boots.
+  # BOB Pro (SEC-3): job-failure alert, see lib/bob_job_alert.rb. The handlers only take
+  # the hour claim and queue a BobJobAlertJob (retry: false, queue bob_alerts in
+  # config/sidekiq.yml), which sends the email; no SMTP work runs on the failing job's
+  # thread. Added once per config; BobJobAlert is looked up only when a job fails, not
+  # while the app boots. The embedded Sidekiq (lib/puma/plugin/sidekiq_embed.rb) runs this
+  # block through Sidekiq.configure_embed.
   unless config[:bob_job_alert_installed]
     config[:bob_job_alert_installed] = true
     config.death_handlers << ->(job, exception) { BobJobAlert.job_died(job, exception) }

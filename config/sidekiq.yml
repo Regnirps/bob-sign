@@ -6,6 +6,9 @@ queues:
   - [mailers, 1]
   - [recurrent, 1]
   - [rollbar, 1]
+  # BOB Pro (SEC-3 C2): job-failure alert emails (BobJobAlertJob), at most one per job
+  # class per hour.
+  - [bob_alerts, 1]
 
 production:
   :concurrency: 15
