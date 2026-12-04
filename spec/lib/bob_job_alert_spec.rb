@@ -97,12 +97,12 @@ RSpec.describe BobJobAlert do
 
       send_queued_alerts
 
-      [deliveries.first.to_s, queued].each do |text|
-        expect(text).not_to include('jane.signer@example.com')
-        expect(text).not_to include('Jane Signer')
-        expect(text).not_to include('mailbox')
-        expect(text).not_to include('abc123')
-      end
+      text = "#{deliveries.first}\n#{queued}"
+
+      expect(text).not_to include('jane.signer@example.com')
+      expect(text).not_to include('Jane Signer')
+      expect(text).not_to include('mailbox')
+      expect(text).not_to include('abc123')
     end
 
     it 'leaves the id lines out when the job has no submission or submitter id' do
@@ -403,10 +403,10 @@ RSpec.describe BobJobAlert do
       alert_job = { 'class' => 'BobJobAlertJob', 'queue' => 'bob_alerts', 'retry' => false,
                     'args' => [{ 'status' => 'dead', 'job_class' => 'SendSubmitterInvitationEmailJob' }] }
 
+      error_context = { context: 'Job raised exception', job: alert_job.merge('retry_count' => 2) }
+
       expect(described_class.job_died(alert_job, Net::ReadTimeout.new)).to be(false)
-      expect(described_class.job_failed(Net::ReadTimeout.new, { context: 'Job raised exception',
-                                                               job: alert_job.merge('retry_count' => 2) }))
-        .to be(false)
+      expect(described_class.job_failed(Net::ReadTimeout.new, error_context)).to be(false)
 
       expect(alert_jobs).to be_empty
       expect(redis_commands).to be_empty
@@ -636,7 +636,7 @@ RSpec.describe BobJobAlert do
       run_job(job.merge('retry_count' => 2))
 
       expect(commands('zadd', 'retry').size).to eq(4)
-      expect(commands('set').map { |cmd| cmd[1] }).to eq(['bob:job_alert:BobAlertSpecFailingJob'])
+      expect(commands('set').pluck(1)).to eq(['bob:job_alert:BobAlertSpecFailingJob'])
 
       payloads = queued_alert_payloads
 
