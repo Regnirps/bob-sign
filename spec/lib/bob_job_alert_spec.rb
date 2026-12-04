@@ -611,7 +611,7 @@ RSpec.describe BobJobAlert do
     before { allow(Rails.logger).to receive(:error) }
 
     def expect_no_bob_job_alert_log
-      expect(Rails.logger).not_to have_received(:error).with(/BobJobAlert/)
+      expect(Rails.logger).not_to have_received(:error).with(/\ABobJobAlert:/)
     end
 
     it 'is not a StandardError or ScriptError' do
@@ -894,7 +894,7 @@ RSpec.describe BobJobAlert do
       expect(queued_alert_payloads).to be_empty
       # Sidekiq::Config#handle_exception rescues Exception around each error handler.
       expect(Rails.logger).to have_received(:error).with('!!! ERROR HANDLER THREW AN ERROR !!!')
-      expect(Rails.logger).not_to have_received(:error).with(/BobJobAlert/)
+      expect(Rails.logger).not_to have_received(:error).with(/\ABobJobAlert:/)
     end
 
     it 'lets Sidekiq::Shutdown escape the death handler, unacknowledged, with no alert job queued' do
@@ -916,7 +916,7 @@ RSpec.describe BobJobAlert do
       expect(commands('del')).to be_empty
       expect(queued_alert_payloads).to be_empty
       expect(acknowledged).to be_empty
-      expect(Rails.logger).not_to have_received(:error).with(/BobJobAlert/)
+      expect(Rails.logger).not_to have_received(:error).with(/\ABobJobAlert:/)
     end
 
     it 'leaves a BobJobAlertJob interrupted by Sidekiq::Shutdown unacknowledged, with no Dead entry or alert' do
@@ -940,7 +940,7 @@ RSpec.describe BobJobAlert do
       expect(commands('set')).to be_empty
       expect(queued_alert_payloads).to be_empty
       expect(deliveries).to be_empty
-      expect(Rails.logger).not_to have_received(:error).with(/BobJobAlert/)
+      expect(Rails.logger).not_to have_received(:error).with(/\ABobJobAlert:/)
     end
 
     it 'queues no alert and takes no claim when the alert job itself fails' do

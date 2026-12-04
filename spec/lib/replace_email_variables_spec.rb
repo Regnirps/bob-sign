@@ -14,6 +14,11 @@ RSpec.describe ReplaceEmailVariables do
     create(:submitter, submission:, uuid: template.submitters.first['uuid'], name:, email:)
   end
 
+  # strip_attributes strips names on save, so a name with outer whitespace is set in memory.
+  def submitter_with_unsaved_name(name)
+    submitter_named('placeholder').tap { |submitter| submitter.name = name }
+  end
+
   def render(text, submitter, **)
     described_class.call(text, submitter:, **)
   end
@@ -36,8 +41,10 @@ RSpec.describe ReplaceEmailVariables do
     end
 
     it 'strips the name first, so a leading space still gives the first name' do
-      expect(render('Hi {submitter.first_name},', submitter_named('  Ada Lovelace '), email: true)).to eq('Hi Ada,')
-      expect(render('Hi {submitter.first_name},', submitter_named("\tAda"), email: true)).to eq('Hi Ada,')
+      expect(render('Hi {submitter.first_name},', submitter_with_unsaved_name('  Ada Lovelace '), email: true))
+        .to eq('Hi Ada,')
+      expect(render('Hi {submitter.first_name},', submitter_with_unsaved_name("\tAda"), email: true)).to eq('Hi Ada,')
+      expect(render('Hi {submitter.first_name},', submitter_named(' Ada Lovelace'), email: true)).to eq('Hi Ada,')
     end
 
     it 'reads "Hi there," for a "Last, First" name instead of "Hi Smith,,"' do
@@ -103,7 +110,7 @@ RSpec.describe ReplaceEmailVariables do
       expect(render('[{submitter.first_name}]', submitter_named('Smith, Jane'))).to eq('[Smith,]')
       expect(render('[{submitter.first_name}]', submitter_named('jane.roe@example.com')))
         .to eq('[jane.roe@example.com]')
-      expect(render('[{submitter.first_name}]', submitter_named(' Ada Lovelace'))).to eq('[]')
+      expect(render('[{submitter.first_name}]', submitter_with_unsaved_name(' Ada Lovelace'))).to eq('[]')
       expect(submitter_named('Smith, Jane').first_name).to eq('Smith,')
     end
 
