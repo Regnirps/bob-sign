@@ -92,7 +92,7 @@ RSpec.describe BobJobAlert do
         The error message is left out because it can contain personal data; the /jobs page shows it.
         Other failures of this job class are not emailed for an hour after the alert was queued.
         If the alert queued time is well before this email's date, the alert was delayed.
-        Two emails with the same alert queued time are one alert sent twice.
+        Two emails with the same job class and the same alert queued time are one alert sent twice.
       TEXT
     end
 
@@ -361,6 +361,23 @@ RSpec.describe BobJobAlert do
       expect(bodies.size).to eq(2)
       expect(bodies.uniq.size).to eq(1)
       expect(bodies.first).to include(time_lines('2026-12-03T09:00:00Z', '2026-12-04T15:03:12Z'))
+    end
+
+    it 'gives two job classes alerted in the same second their own email each, with the same queued time' do
+      travel_to(failure_time) do
+        described_class.job_died(invitation_job, exception)
+        described_class.job_died(invitation_job.merge('class' => 'ProcessSubmitterCompletionJob'), exception)
+      end
+
+      send_queued_alerts
+
+      expect(deliveries.size).to eq(2)
+      expect(deliveries.map(&:subject)).to eq(['bob-sign background job dead: SendSubmitterInvitationEmailJob',
+                                               'bob-sign background job dead: ProcessSubmitterCompletionJob'])
+      expect(deliveries.map { |mail| mail.body.to_s[/^Alert queued \(UTC\): .*$/] })
+        .to eq(['Alert queued (UTC): 2026-12-04T15:03:12Z'] * 2)
+      expect(deliveries.map { |mail| mail.body.to_s[/^Job class: .*$/] })
+        .to eq(['Job class: SendSubmitterInvitationEmailJob', 'Job class: ProcessSubmitterCompletionJob'])
     end
 
     it 'keeps a valid UTC ISO 8601 time' do
