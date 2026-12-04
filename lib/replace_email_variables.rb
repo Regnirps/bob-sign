@@ -31,14 +31,26 @@ module ReplaceEmailVariables
 
   ESCAPED_BRACES = "\u{E000}\u{E001}"
 
-  # BOB Pro: {submitter.first_name} in an email (email: true) for a signer with no name, so
-  # "Hi {submitter.first_name}," reads "Hi there,". Other uses, such as document filenames,
-  # keep an empty value.
+  # BOB Pro: {submitter.first_name} in an email (email: true) reads "there" when no usable first
+  # name can be taken from the signer's name, so "Hi {submitter.first_name}," reads "Hi there,".
+  # The name is stripped first; its first word is used unless it is blank or contains "@" or ","
+  # (an email address typed as the name, or "Smith, Jane"). Titles such as "Dr." are kept as is.
+  # Other uses, such as document filenames, keep Submitter#first_name unchanged.
   SUBMITTER_FIRST_NAME_FALLBACK = 'there'
+  UNUSABLE_FIRST_NAME = /[@,]/
 
   EMAIL_HOST = ENV.fetch('EMAIL_HOST', nil)
 
   module_function
+
+  # The email-only first name; see SUBMITTER_FIRST_NAME_FALLBACK.
+  def email_greeting_first_name(submitter)
+    first_name = submitter.name.to_s.strip.split(/\s+/, 2).first
+
+    return SUBMITTER_FIRST_NAME_FALLBACK if first_name.blank? || first_name.match?(UNUSABLE_FIRST_NAME)
+
+    first_name
+  end
 
   # rubocop:disable-next Metrics
   def call(text, submitter:, tracking_event_type: 'click_email', html_escape: false, sig: nil, email: false)
@@ -56,7 +68,7 @@ module ReplaceEmailVariables
     text = replace(text, SUBMITTER_PHONE, html_escape:) { submitter.phone }
     text = replace(text, SUBMITTER_NAME, html_escape:) { submitter.name || submitter.email || submitter.phone }
     text = replace(text, SUBMITTER_FIRST_NAME, html_escape:) do
-      submitter.first_name.presence || (SUBMITTER_FIRST_NAME_FALLBACK if email)
+      email ? email_greeting_first_name(submitter) : submitter.first_name
     end
     text = replace(text, SUBMITTER_LINK, html_escape:) { build_submitter_link(submitter, tracking_event_type) }
     text = replace(text, SUBMISSION_LINK, html_escape:) do
