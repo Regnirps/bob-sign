@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 # BRAND-3: in emails, {submitter.first_name} falls back to "there" when the signer has no name.
-# Everywhere else (document filenames) it stays empty, as before.
+# SIGN-3: also when the stripped name's first word contains "@" or "," (an email address as the
+# name, "Smith, Jane"); a leading space no longer hides the first name.
+# Everywhere else (document filenames) it stays as Submitter#first_name, as before.
 RSpec.describe ReplaceEmailVariables do
   let(:account) { create(:account) }
   let(:user) { create(:user, account:) }
@@ -10,6 +12,11 @@ RSpec.describe ReplaceEmailVariables do
 
   def submitter_named(name, email: 'signer@example.com')
     create(:submitter, submission:, uuid: template.submitters.first['uuid'], name:, email:)
+  end
+
+  # strip_attributes strips names on save, so a name with outer whitespace is set in memory.
+  def submitter_with_unsaved_name(name)
+    submitter_named('placeholder').tap { |submitter| submitter.name = name }
   end
 
   def render(text, submitter, **)
@@ -31,6 +38,29 @@ RSpec.describe ReplaceEmailVariables do
 
       expect(render('Hi {submitter.first_name},', submitter, email: true)).to eq('Hi Ada,')
       expect(render('Hi {{submitter.first_name}},', submitter, email: true)).to eq('Hi Ada,')
+    end
+
+    it 'strips the name first, so a leading space still gives the first name' do
+      expect(render('Hi {submitter.first_name},', submitter_with_unsaved_name('  Ada Lovelace '), email: true))
+        .to eq('Hi Ada,')
+      expect(render('Hi {submitter.first_name},', submitter_with_unsaved_name("\tAda"), email: true)).to eq('Hi Ada,')
+      expect(render('Hi {submitter.first_name},', submitter_named(' Ada Lovelace'), email: true)).to eq('Hi Ada,')
+    end
+
+    it 'reads "Hi there," for a "Last, First" name instead of "Hi Smith,,"' do
+      expect(render('Hi {submitter.first_name},', submitter_named('Smith, Jane'), email: true)).to eq('Hi there,')
+      expect(render('Hi {submitter.first_name},', submitter_named('Smith,Jane'), email: true)).to eq('Hi there,')
+    end
+
+    it 'reads "Hi there," when the name is an email address' do
+      expect(render('Hi {submitter.first_name},', submitter_named('jane.roe@example.com'), email: true))
+        .to eq('Hi there,')
+      expect(render('Hi {submitter.first_name},', submitter_named('jane@example.com Roe'), email: true))
+        .to eq('Hi there,')
+    end
+
+    it 'keeps a title as the first word, without parsing it' do
+      expect(render('Hi {submitter.first_name},', submitter_named('Dr. Jane Roe'), email: true)).to eq('Hi Dr.,')
     end
 
     it 'falls back the same way in HTML' do
@@ -76,6 +106,14 @@ RSpec.describe ReplaceEmailVariables do
       expect(render('[{submitter.first_name}]', submitter_named(''))).to eq('[]')
     end
 
+    it 'keeps Submitter#first_name for the names the email greeting replaces' do
+      expect(render('[{submitter.first_name}]', submitter_named('Smith, Jane'))).to eq('[Smith,]')
+      expect(render('[{submitter.first_name}]', submitter_named('jane.roe@example.com')))
+        .to eq('[jane.roe@example.com]')
+      expect(render('[{submitter.first_name}]', submitter_with_unsaved_name(' Ada Lovelace'))).to eq('[]')
+      expect(submitter_named('Smith, Jane').first_name).to eq('Smith,')
+    end
+
     it 'keeps document filenames as before' do
       blob = template.documents.first.blob
       format = '{document.name} {submitter.first_name}'
@@ -83,6 +121,8 @@ RSpec.describe ReplaceEmailVariables do
       expect(Submitters.build_document_filename(submitter_named(nil), blob, format)).to eq('sample-document .pdf')
       expect(Submitters.build_document_filename(submitter_named('Ada Lovelace'), blob, format))
         .to eq('sample-document Ada.pdf')
+      expect(Submitters.build_document_filename(submitter_named('Smith, Jane'), blob, format))
+        .to eq('sample-document Smith,.pdf')
     end
   end
 
@@ -94,6 +134,15 @@ RSpec.describe ReplaceEmailVariables do
       expect(render('[{submitter.email}]', submitter, email: true)).to eq('[signer@example.com]')
       expect(render('[{submitters[1].first_name}]', submitter, email: true)).to eq('[]')
       expect(render('[{submitters[1].name}]', submitter, email: true)).to eq('[]')
+    end
+
+    it 'are unchanged for a "Last, First" or email-address name' do
+      submitter = submitter_named('Smith, Jane')
+
+      expect(render('{submitter.name}', submitter, email: true)).to eq('Smith, Jane')
+      expect(render('{submitters[1].first_name}', submitter, email: true)).to eq('Smith,')
+      expect(render('{submitter.name}', submitter_named('jane.roe@example.com'), email: true))
+        .to eq('jane.roe@example.com')
     end
 
     it 'are unchanged for a signer with a name' do

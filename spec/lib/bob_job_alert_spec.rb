@@ -9,6 +9,7 @@ RSpec.describe BobJobAlert do
   let(:failing_redis_commands) { [] }
   let(:deliveries) { ActionMailer::Base.deliveries }
   let(:claim_key) { 'bob:job_alert:SendSubmitterInvitationEmailJob' }
+  let(:failure_time) { Time.utc(2026, 12, 4, 15, 3, 12) }
   let(:exception) { ArgumentError.new('550 mailbox jane.signer@example.com unavailable for Jane Signer') }
   let(:invitation_job) do
     {
@@ -17,6 +18,7 @@ RSpec.describe BobJobAlert do
       'args' => [{ 'submitter_id' => 42 }],
       'jid' => 'abc123',
       'retry_count' => 12,
+      'failed_at' => 1_796_288_400_000,
       'error_message' => '550 mailbox jane.signer@example.com unavailable for Jane Signer',
       'error_class' => 'ArgumentError'
     }
@@ -63,8 +65,8 @@ RSpec.describe BobJobAlert do
   end
 
   describe 'sent' do
-    it 'emails the job class, queue, error class and submitter id as plain text when a job dies' do
-      expect(described_class.job_died(invitation_job, exception)).to be(true)
+    it 'emails the job class, queue, error class, submitter id and times as plain text when a job dies' do
+      travel_to(failure_time) { expect(described_class.job_died(invitation_job, exception)).to be(true) }
 
       send_queued_alerts
 
@@ -80,13 +82,17 @@ RSpec.describe BobJobAlert do
         A background job on bob-sign has failed.
 
         Status: dead, no retries left (see Dead on the /jobs page)
+        First failed (UTC): 2026-12-03T09:00:00Z
+        Alert queued (UTC): 2026-12-04T15:03:12Z
         Job class: SendSubmitterInvitationEmailJob
         Queue: default
         Error class: ArgumentError
         Submitter id: 42
 
         The error message is left out because it can contain personal data; the /jobs page shows it.
-        Other failures of this job class are not emailed for the next hour.
+        Other failures of this job class are not emailed for an hour after the alert was queued.
+        If the alert queued time is well before this email's date, the alert was delayed.
+        Two emails with the same job class and the same alert queued time (not "unknown") are one alert sent twice.
       TEXT
     end
 
@@ -209,7 +215,7 @@ RSpec.describe BobJobAlert do
       callback = ->(*, payload) { queries << payload[:sql] }
 
       ActiveSupport::Notifications.subscribed(callback, 'sql.active_record') do
-        expect(described_class.job_died(invitation_job, exception)).to be(true)
+        travel_to(failure_time) { expect(described_class.job_died(invitation_job, exception)).to be(true) }
       end
 
       expect(queries).to be_empty
@@ -224,7 +230,8 @@ RSpec.describe BobJobAlert do
       expect(queued['retry']).to be(false)
       expect(queued['args']).to eq([{ 'status' => 'dead', 'job_class' => 'SendSubmitterInvitationEmailJob',
                                       'queue' => 'default', 'error_class' => 'ArgumentError',
-                                      'submitter_id' => '42' }])
+                                      'submitter_id' => '42', 'first_failed_at' => '2026-12-03T09:00:00Z',
+                                      'queued_at' => '2026-12-04T15:03:12Z' }])
       expect(queued['args'].to_json).not_to include(alert_email)
     end
 
@@ -242,14 +249,17 @@ RSpec.describe BobJobAlert do
       job = { 'class' => 'ProcessSubmitterCompletionJob', 'queue' => 'default',
               'args' => [{ 'submitter_id' => 9, 'submission_id' => 5 }] }
 
-      expect(described_class.job_failed(exception, { context: 'Job raised exception',
-                                                     job: job.merge('retry_count' => 2) })).to be(true)
+      travel_to(failure_time) do
+        expect(described_class.job_failed(exception, { context: 'Job raised exception',
+                                                       job: job.merge('retry_count' => 2) })).to be(true)
+      end
 
       args = alert_jobs.last['args']
 
       expect(args).to eq([{ 'status' => 'retrying', 'job_class' => 'ProcessSubmitterCompletionJob',
                             'queue' => 'default', 'error_class' => 'ArgumentError',
-                            'submission_id' => '5', 'submitter_id' => '9' }])
+                            'submission_id' => '5', 'submitter_id' => '9',
+                            'queued_at' => '2026-12-04T15:03:12Z' }])
       expect(args.first.keys + args.first.values).to all(be_a(String))
     end
 
@@ -272,6 +282,164 @@ RSpec.describe BobJobAlert do
       expect(BobJobAlertJob.new.perform({ 'status' => 'other', 'job_class' => 'X' })).to be(false)
       expect(deliveries).to be_empty
       expect(Rails.logger).to have_received(:error).with('BobJobAlert: alert not sent (ArgumentError)')
+    end
+  end
+
+  describe 'first-failure and alert-queued times' do
+    let(:alert_args) do
+      { 'status' => 'dead', 'job_class' => 'SendSubmitterInvitationEmailJob', 'queue' => 'default',
+        'error_class' => 'ArgumentError', 'submitter_id' => '42' }
+    end
+    let(:times) { { 'first_failed_at' => '2026-12-03T09:00:00Z', 'queued_at' => '2026-12-04T15:03:12Z' } }
+
+    def time_lines(first_failed, queued)
+      "First failed (UTC): #{first_failed}\nAlert queued (UTC): #{queued}\n"
+    end
+
+    it 'states when the job first failed and when the alert was queued, so a late alert is recognizable' do
+      travel_to(failure_time) { described_class.job_died(invitation_job, exception) }
+      travel_to(failure_time + 2.days) { send_queued_alerts }
+
+      expect(deliveries.first.body.to_s).to include(
+        "Status: dead, no retries left (see Dead on the /jobs page)\n" \
+        "#{time_lines('2026-12-03T09:00:00Z', '2026-12-04T15:03:12Z')}" \
+        "Job class: SendSubmitterInvitationEmailJob\n"
+      )
+    end
+
+    it "reads the failing job's failed_at from the error handler's copy of the job (before this failure)" do
+      job = invitation_job.merge('retry_count' => 2)
+
+      travel_to(failure_time) do
+        described_class.job_failed(exception, { context: 'Job raised exception', job: })
+      end
+
+      expect(alert_jobs.first['args'].first).to include(times)
+    end
+
+    it 'reads integer milliseconds (Sidekiq 8) and float seconds (older Sidekiq) for failed_at' do
+      travel_to(failure_time) do
+        described_class.job_died(invitation_job.merge('failed_at' => 1_796_288_400_999), exception)
+        redis_keys.clear
+        described_class.job_died(invitation_job.merge('failed_at' => 1_796_288_400.5), exception)
+      end
+
+      expect(alert_jobs.map { |job| job['args'].first['first_failed_at'] })
+        .to eq(%w[2026-12-03T09:00:00Z 2026-12-03T09:00:00Z])
+    end
+
+    it 'leaves the first-failure time out when failed_at is missing or odd, and the line reads "unknown"' do
+      [nil, '1796288400000', -5, 0, Float::NAN, [1_796_288_400_000], 10**40].each do |value|
+        redis_keys.clear
+        job = value.nil? ? invitation_job.except('failed_at') : invitation_job.merge('failed_at' => value)
+
+        travel_to(failure_time) { expect(described_class.job_died(job, exception)).to be(true) }
+      end
+
+      expect(alert_jobs.flat_map { |job| job['args'].first.keys }).not_to include('first_failed_at')
+      expect(alert_jobs.map { |job| job['args'].first['queued_at'] }).to all(eq('2026-12-04T15:03:12Z'))
+
+      deliveries.clear
+      send_queued_alerts
+
+      expect(deliveries.map { |mail| mail.body.to_s })
+        .to all(include(time_lines('unknown', '2026-12-04T15:03:12Z')))
+    end
+
+    it 'gives a duplicate run of the same alert job the same times' do
+      travel_to(failure_time) { described_class.job_died(invitation_job, exception) }
+
+      args = alert_jobs.first['args'].first
+
+      travel_to(failure_time + 1.minute) do
+        BobJobAlertJob.new.perform(args)
+        BobJobAlertJob.new.perform(args)
+      end
+
+      bodies = deliveries.map { |mail| mail.body.to_s }
+
+      expect(bodies.size).to eq(2)
+      expect(bodies.uniq.size).to eq(1)
+      expect(bodies.first).to include(time_lines('2026-12-03T09:00:00Z', '2026-12-04T15:03:12Z'))
+    end
+
+    it 'gives two job classes alerted in the same second their own email each, with the same queued time' do
+      travel_to(failure_time) do
+        described_class.job_died(invitation_job, exception)
+        described_class.job_died(invitation_job.merge('class' => 'ProcessSubmitterCompletionJob'), exception)
+      end
+
+      send_queued_alerts
+
+      expect(deliveries.size).to eq(2)
+      expect(deliveries.map(&:subject)).to eq(['bob-sign background job dead: SendSubmitterInvitationEmailJob',
+                                               'bob-sign background job dead: ProcessSubmitterCompletionJob'])
+      expect(deliveries.map { |mail| mail.body.to_s[/^Alert queued \(UTC\): .*$/] })
+        .to eq(['Alert queued (UTC): 2026-12-04T15:03:12Z'] * 2)
+      expect(deliveries.map { |mail| mail.body.to_s[/^Job class: .*$/] })
+        .to eq(['Job class: SendSubmitterInvitationEmailJob', 'Job class: ProcessSubmitterCompletionJob'])
+    end
+
+    it 'does not call two time-less alerts for the same job class a duplicate' do
+      2.times { BobJobAlertJob.new.perform(alert_args) }
+
+      bodies = deliveries.map { |mail| mail.body.to_s }
+
+      expect(bodies.size).to eq(2)
+      expect(bodies).to all(include("Alert queued (UTC): unknown\n"))
+      expect(bodies).to all(include('Two emails with the same job class and the same alert queued time ' \
+                                    "(not \"unknown\") are one alert sent twice.\n"))
+      expect(bodies.join).not_to match(/same alert queued time are one alert/)
+    end
+
+    it 'keeps a valid UTC ISO 8601 time' do
+      expect(described_class.facts_from_args(alert_args.merge(times)))
+        .to include(first_failed_at: '2026-12-03T09:00:00Z', queued_at: '2026-12-04T15:03:12Z')
+    end
+
+    it 'still sends an argument with no time keys (queued by 489e99d or stranded), with "unknown" for both' do
+      expect(BobJobAlertJob.new.perform(alert_args)).to be(true)
+
+      expect(deliveries.first.body.to_s).to include(time_lines('unknown', 'unknown'))
+    end
+
+    it 'drops a malformed time or one with extra text, shows "unknown", and never prints it' do
+      bad_times = ['2026-12-04T10:03:12-05:00', '2026-12-04 15:03:12', '2026-12-04T15:03:12.5Z',
+                   '2026-02-30T00:00:00Z', "2026-12-04T15:03:12Z\njane.signer@example.com",
+                   '2026-12-04T15:03:12Z jane.signer@example.com', 'at 2026-12-04T15:03:12Z',
+                   'jane.signer@example.com', 1_796_396_592, ['2026-12-04T15:03:12Z'], nil]
+
+      bad_times.each do |value|
+        deliveries.clear
+
+        expect(described_class.facts_from_args(alert_args.merge('first_failed_at' => value, 'queued_at' => value)))
+          .to include(first_failed_at: nil, queued_at: nil)
+        expect(BobJobAlertJob.new.perform(alert_args.merge('first_failed_at' => value, 'queued_at' => value)))
+          .to be(true)
+
+        body = deliveries.first.body.to_s
+
+        expect(body).to include(time_lines('unknown', 'unknown'))
+        expect(body).not_to include('jane.signer@example.com', '05:00', '2026-02-30')
+      end
+    end
+
+    it 'still rejects only an unknown status, and checks names and ids as before, with times present' do
+      allow(Rails.logger).to receive(:error)
+
+      expect(BobJobAlertJob.new.perform(alert_args.merge(times, 'status' => 'other'))).to be(false)
+      expect(BobJobAlertJob.new.perform('not a hash')).to be(false)
+      expect(deliveries).to be_empty
+      expect(Rails.logger).to have_received(:error).with('BobJobAlert: alert not sent (ArgumentError)').twice
+
+      BobJobAlertJob.new.perform(alert_args.merge(times, 'job_class' => 'Jane <jane.signer@example.com>',
+                                                         'submitter_id' => '-1', 'submission_id' => 'x'))
+
+      body = deliveries.first.body.to_s
+
+      expect(body).to include(time_lines('2026-12-03T09:00:00Z', '2026-12-04T15:03:12Z'))
+      expect(body).to include("Job class: unknown\n")
+      expect(body).not_to include('jane.signer@example.com', 'Submitter id', 'Submission id')
     end
   end
 
@@ -466,6 +634,85 @@ RSpec.describe BobJobAlert do
     end
   end
 
+  # docs/controller/machines/bob-sign.md BS-11, the two shutdown cases. Sidekiq::Shutdown is
+  # an Interrupt, not a StandardError, so neither the handler nor the alert job rescues it.
+  describe 'Sidekiq::Shutdown' do
+    before { allow(Rails.logger).to receive(:error) }
+
+    def expect_no_bob_job_alert_log
+      expect(Rails.logger).not_to have_received(:error).with(/\ABobJobAlert:/)
+    end
+
+    it 'is not a StandardError or ScriptError' do
+      expect(Sidekiq::Shutdown.ancestors).to include(Interrupt)
+      expect(Sidekiq::Shutdown.ancestors).not_to include(StandardError, ScriptError)
+    end
+
+    context 'when raised between the claim SET and the push' do
+      before { allow(BobJobAlertJob).to receive(:perform_async).and_raise(Sidekiq::Shutdown) }
+
+      it 'propagates from the death handler: no alert job, claim held, no "alert not sent" log' do
+        expect { described_class.job_died(invitation_job, exception) }.to raise_error(Sidekiq::Shutdown)
+
+        expect(alert_jobs).to be_empty
+        expect(redis_commands).to eq([['SET', claim_key, '1', 'NX', 'EX', 3600]])
+        expect(redis_keys).to have_key(claim_key)
+        expect_no_bob_job_alert_log
+      end
+
+      it 'propagates from the error handler the same way' do
+        context = { context: 'Job raised exception', job: invitation_job.merge('retry_count' => 2) }
+
+        expect { described_class.job_failed(exception, context) }.to raise_error(Sidekiq::Shutdown)
+
+        expect(alert_jobs).to be_empty
+        expect(redis_keys).to have_key(claim_key)
+        expect(redis_commands.map(&:first)).not_to include('DEL')
+        expect_no_bob_job_alert_log
+      end
+
+      it 'propagates out of notify itself' do
+        expect { described_class.notify(invitation_job, exception, :dead) }.to raise_error(Sidekiq::Shutdown)
+
+        expect(alert_jobs).to be_empty
+        expect(redis_keys).to have_key(claim_key)
+        expect_no_bob_job_alert_log
+      end
+
+      it 'leaves that job class silent while the claim is held' do
+        expect { described_class.job_died(invitation_job, exception) }.to raise_error(Sidekiq::Shutdown)
+
+        allow(BobJobAlertJob).to receive(:perform_async).and_call_original
+
+        expect(described_class.job_died(invitation_job, exception)).to be(false)
+        expect(alert_jobs).to be_empty
+      end
+    end
+
+    context 'when it interrupts BobJobAlertJob' do
+      let!(:args) do
+        described_class.job_died(invitation_job, exception)
+        alert_jobs.first['args'].first
+      end
+
+      it 'propagates while the email is built, not logged as "alert not sent"' do
+        allow(BobAlertMailer).to receive(:job_failure).and_raise(Sidekiq::Shutdown)
+
+        expect { BobJobAlertJob.new.perform(args) }.to raise_error(Sidekiq::Shutdown)
+        expect(deliveries).to be_empty
+        expect_no_bob_job_alert_log
+      end
+
+      it 'propagates while it waits on SMTP, not logged as "alert not sent"' do
+        allow_any_instance_of(Mail::Message).to receive(:deliver!).and_raise(Sidekiq::Shutdown)
+
+        expect { BobJobAlertJob.new.perform(args) }.to raise_error(Sidekiq::Shutdown)
+        expect(deliveries).to be_empty
+        expect_no_bob_job_alert_log
+      end
+    end
+  end
+
   describe 'Sidekiq hooks' do
     # Fresh handler arrays: Sidekiq::Config.new otherwise shares them with every config.
     let(:config) { Sidekiq::Config.new(error_handlers: [], death_handlers: []) }
@@ -633,7 +880,7 @@ RSpec.describe BobJobAlert do
       expect(commands('zadd', 'retry').size).to eq(3)
       expect(queued_alert_payloads).to be_empty
 
-      run_job(job.merge('retry_count' => 2))
+      run_job(job.merge('retry_count' => 2, 'failed_at' => 1_796_288_400_000))
 
       expect(commands('zadd', 'retry').size).to eq(4)
       expect(commands('set').pluck(1)).to eq(['bob:job_alert:BobAlertSpecFailingJob'])
@@ -642,9 +889,11 @@ RSpec.describe BobJobAlert do
 
       expect(payloads.size).to eq(1)
       expect(payloads.first).to include('class' => 'BobJobAlertJob', 'queue' => 'bob_alerts', 'retry' => false)
-      expect(payloads.first['args']).to eq([{ 'status' => 'retrying', 'job_class' => 'BobAlertSpecFailingJob',
-                                              'queue' => 'default', 'error_class' => 'ArgumentError',
-                                              'submission_id' => '5' }])
+      expect(payloads.first['args'].first.except('first_failed_at', 'queued_at'))
+        .to eq({ 'status' => 'retrying', 'job_class' => 'BobAlertSpecFailingJob',
+                 'queue' => 'default', 'error_class' => 'ArgumentError', 'submission_id' => '5' })
+      expect(payloads.first['args'].first['first_failed_at']).to eq('2026-12-03T09:00:00Z')
+      expect(payloads.first['args'].first['queued_at']).to match(/\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z/)
       expect(commands('lpush').to_s).not_to include('jane.signer@example.com', alert_email)
       expect(deliveries).to be_empty
     end
@@ -660,6 +909,67 @@ RSpec.describe BobJobAlert do
       expect(payloads.size).to eq(1)
       expect(payloads.first['args'].first).to include('status' => 'dead', 'job_class' => 'BobAlertSpecFailingJob')
       expect(deliveries).to be_empty
+    end
+
+    it 'queues no alert job and keeps the claim when Sidekiq::Shutdown hits the error handler between SET and push' do
+      allow(BobJobAlertJob).to receive(:perform_async).and_raise(Sidekiq::Shutdown)
+      allow(Rails.logger).to receive(:error)
+
+      run_job(job.merge('retry_count' => 2))
+
+      expect(commands('zadd', 'retry').size).to eq(1)
+      expect(commands('set').pluck(1)).to eq(['bob:job_alert:BobAlertSpecFailingJob'])
+      expect(commands('del')).to be_empty
+      expect(queued_alert_payloads).to be_empty
+      # Sidekiq::Config#handle_exception rescues Exception around each error handler.
+      expect(Rails.logger).to have_received(:error).with('!!! ERROR HANDLER THREW AN ERROR !!!')
+      expect(Rails.logger).not_to have_received(:error).with(/\ABobJobAlert:/)
+    end
+
+    it 'lets Sidekiq::Shutdown escape the death handler, unacknowledged, with no alert job queued' do
+      allow(BobJobAlertJob).to receive(:perform_async).and_raise(Sidekiq::Shutdown)
+      allow(Rails.logger).to receive(:error)
+      acknowledged = []
+      unit_of_work = Struct.new(:job, :queue_name) do
+        define_method(:acknowledge) { acknowledged << job }
+      end
+      processor = Sidekiq::Processor.new(embed_config.default_capsule)
+
+      # Processor#process swallows Sidekiq::Shutdown and leaves the job for hard_shutdown.
+      expect do
+        processor.send(:process, unit_of_work.new(Sidekiq.dump_json(job.merge('retry_count' => 12)), 'default'))
+      end.not_to raise_error
+
+      expect(commands('zadd', 'dead').size).to eq(1)
+      expect(commands('set').pluck(1)).to eq(['bob:job_alert:BobAlertSpecFailingJob'])
+      expect(commands('del')).to be_empty
+      expect(queued_alert_payloads).to be_empty
+      expect(acknowledged).to be_empty
+      expect(Rails.logger).not_to have_received(:error).with(/\ABobJobAlert:/)
+    end
+
+    it 'leaves a BobJobAlertJob interrupted by Sidekiq::Shutdown unacknowledged, with no Dead entry or alert' do
+      allow_any_instance_of(Mail::Message).to receive(:deliver!).and_raise(Sidekiq::Shutdown)
+      allow(Rails.logger).to receive(:error)
+      acknowledged = []
+      unit_of_work = Struct.new(:job, :queue_name) do
+        define_method(:acknowledge) { acknowledged << job }
+      end
+      processor = Sidekiq::Processor.new(embed_config.default_capsule)
+      alert_job = { 'class' => 'BobJobAlertJob', 'queue' => 'bob_alerts', 'jid' => 'alert1', 'retry' => false,
+                    'args' => [{ 'status' => 'dead', 'job_class' => 'SendSubmitterInvitationEmailJob',
+                                 'queue' => 'default', 'error_class' => 'ArgumentError' }] }
+
+      expect do
+        processor.send(:process, unit_of_work.new(Sidekiq.dump_json(alert_job), 'bob_alerts'))
+      end.not_to raise_error
+
+      expect(acknowledged).to be_empty
+      expect(commands('zadd')).to be_empty
+      expect(commands('set')).to be_empty
+      expect(queued_alert_payloads).to be_empty
+      expect(deliveries).to be_empty
+      expect(Rails.logger).not_to have_received(:error).with(/\ABobJobAlert:/)
     end
 
     it 'queues no alert and takes no claim when the alert job itself fails' do

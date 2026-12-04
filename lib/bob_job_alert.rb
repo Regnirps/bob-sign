@@ -37,8 +37,11 @@
 # - At most one alert per job class per hour. The claim is a Redis key set with NX and a
 #   one-hour expiry, so it holds across Puma workers and restarts; if Redis cannot be
 #   reached the claim falls back to Rails.cache (per process).
-# - The email carries only the job class, queue, error class and any submission/submitter
-#   id found in the job arguments. Never the error message, other arguments, document
+# - The email carries only the job class, queue, error class, any submission/submitter id
+#   found in the job arguments, and two UTC times: the failing job's first failure
+#   (Sidekiq's failed_at, "unknown" when the job has none, e.g. a retry: false job dying on
+#   its first run) and when the handler queued the alert job, so a late (stranded) or
+#   duplicate alert can be told apart from a current one. Never the error message, other arguments, document
 #   content, or a signer's name or email. The alert job's arguments carry only those
 #   facts, as strings (Sidekiq.strict_args! is on).
 # - Nothing here raises into Sidekiq: every failure is logged by class name and dropped.
@@ -55,6 +58,10 @@ module BobJobAlert
   ALERT_JOB_CLASS = 'BobJobAlertJob'
   STATUSES = { 'dead' => :dead, 'retrying' => :retrying }.freeze
   FACT_NAMES = %w[job_class queue error_class].freeze
+  # The failing job's first failure (Sidekiq's failed_at) and when the handler queued the
+  # alert job, as UTC ISO 8601 strings in the alert job's own argument.
+  TIME_NAMES = %w[first_failed_at queued_at].freeze
+  TIME_REGEXP = /\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z/
 
   ID_KEYS = { 'submission_id' => :submission_id, 'submitter_id' => :submitter_id }.freeze
   GLOBAL_ID_REGEXP = %r{\Agid://[^/]+/(Submission|Submitter)/(\d{1,18})\z}
@@ -122,7 +129,7 @@ module BobJobAlert
   end
 
   def enqueue_alert(facts, key, claim)
-    BobJobAlertJob.perform_async(job_args(facts))
+    BobJobAlertJob.perform_async(job_args(facts.merge(queued_at: utc_now)))
 
     true
   rescue StandardError, ScriptError => e
@@ -138,12 +145,14 @@ module BobJobAlert
 
     FACT_NAMES.each { |name| args[name] = facts.fetch(name.to_sym).to_s }
     ID_KEYS.each { |key, name| args[key] = facts[name].to_s if facts[name] }
+    TIME_NAMES.each { |name| args[name] = facts[name.to_sym].to_s if facts[name.to_sym] }
 
     args
   end
 
   # Turns the alert job's argument back into mailer facts, checking every value again.
-  # Returns nil for an unknown status.
+  # Returns nil for an unknown status. A time that is missing (an alert queued before the
+  # times were added) or not UTC ISO 8601 is left out, and the email shows "unknown".
   def facts_from_args(args)
     return unless args.is_a?(Hash)
 
@@ -155,6 +164,7 @@ module BobJobAlert
 
     FACT_NAMES.each { |name| facts[name.to_sym] = safe_name(args[name]) }
     ID_KEYS.each { |key, name| facts[name] = positive_integer(args[key].to_s) }
+    TIME_NAMES.each { |name| facts[name.to_sym] = utc_time(args[name]) }
 
     facts
   end
@@ -168,8 +178,39 @@ module BobJobAlert
       queue: safe_name(job['queue']),
       error_class: safe_name(exception ? exception.class.name : job['error_class']),
       submission_id: ids[:submission_id],
-      submitter_id: ids[:submitter_id]
+      submitter_id: ids[:submitter_id],
+      first_failed_at: sidekiq_time(job['failed_at'])
     }
+  end
+
+  # Sidekiq 8 stores failed_at as integer milliseconds since the epoch; jobs written by
+  # older Sidekiq versions have float seconds (as Sidekiq::JobRetry#time_for reads them).
+  # Returns a UTC ISO 8601 string, or nil for anything else.
+  def sidekiq_time(value)
+    time =
+      case value
+      when Float then Time.at(value).utc if value.finite? && value.positive?
+      when Integer then Time.at(value / 1000, value % 1000, :millisecond).utc if value.positive?
+      end
+
+    utc_time(time.iso8601) if time
+  rescue StandardError
+    nil
+  end
+
+  def utc_now
+    Time.now.utc.iso8601
+  end
+
+  # A UTC ISO 8601 time to the second ("2026-12-04T15:03:12Z"), or nil.
+  def utc_time(value)
+    value = value.to_s
+
+    return unless value.match?(TIME_REGEXP)
+
+    Time.iso8601(value).utc.iso8601 == value ? value : nil
+  rescue ArgumentError
+    nil
   end
 
   # Job class, queue and error class names only; anything else reads as "unknown".
