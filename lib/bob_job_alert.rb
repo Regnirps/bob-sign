@@ -189,11 +189,11 @@ module BobJobAlert
   def sidekiq_time(value)
     time =
       case value
-      when Float then Time.at(value) if value.finite? && value.positive?
-      when Integer then Time.at(value / 1000, value % 1000, :millisecond) if value.positive?
+      when Float then Time.at(value).utc if value.finite? && value.positive?
+      when Integer then Time.at(value / 1000, value % 1000, :millisecond).utc if value.positive?
       end
 
-    utc_time(time.utc.iso8601) if time
+    utc_time(time.iso8601) if time
   rescue StandardError
     nil
   end
