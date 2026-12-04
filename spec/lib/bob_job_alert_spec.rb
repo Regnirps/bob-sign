@@ -92,7 +92,7 @@ RSpec.describe BobJobAlert do
         The error message is left out because it can contain personal data; the /jobs page shows it.
         Other failures of this job class are not emailed for an hour after the alert was queued.
         If the alert queued time is well before this email's date, the alert was delayed.
-        Two emails with the same job class and the same alert queued time are one alert sent twice.
+        Two emails with the same job class and the same alert queued time (not "unknown") are one alert sent twice.
       TEXT
     end
 
@@ -378,6 +378,18 @@ RSpec.describe BobJobAlert do
         .to eq(['Alert queued (UTC): 2026-12-04T15:03:12Z'] * 2)
       expect(deliveries.map { |mail| mail.body.to_s[/^Job class: .*$/] })
         .to eq(['Job class: SendSubmitterInvitationEmailJob', 'Job class: ProcessSubmitterCompletionJob'])
+    end
+
+    it 'does not call two time-less alerts for the same job class a duplicate' do
+      2.times { BobJobAlertJob.new.perform(alert_args) }
+
+      bodies = deliveries.map { |mail| mail.body.to_s }
+
+      expect(bodies.size).to eq(2)
+      expect(bodies).to all(include("Alert queued (UTC): unknown\n"))
+      expect(bodies).to all(include('Two emails with the same job class and the same alert queued time ' \
+                                    "(not \"unknown\") are one alert sent twice.\n"))
+      expect(bodies.join).not_to match(/same alert queued time are one alert/)
     end
 
     it 'keeps a valid UTC ISO 8601 time' do

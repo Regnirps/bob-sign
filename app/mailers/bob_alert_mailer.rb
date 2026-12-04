@@ -32,7 +32,8 @@ class BobAlertMailer < ApplicationMailer
                'The error message is left out because it can contain personal data; the /jobs page shows it.',
                'Other failures of this job class are not emailed for an hour after the alert was queued.',
                "If the alert queued time is well before this email's date, the alert was delayed.",
-               'Two emails with the same job class and the same alert queued time are one alert sent twice.')
+               'Two emails with the same job class and the same alert queued time (not "unknown") ' \
+               'are one alert sent twice.')
 
     mail(to: recipient,
          subject: "bob-sign background job #{SUBJECT_WORDS.fetch(status)}: #{facts[:job_class]}",
