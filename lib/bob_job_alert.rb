@@ -38,9 +38,10 @@
 #   one-hour expiry, so it holds across Puma workers and restarts; if Redis cannot be
 #   reached the claim falls back to Rails.cache (per process).
 # - The email carries only the job class, queue, error class, any submission/submitter id
-#   found in the job arguments, and two UTC times: when the handler ran (the failure) and
-#   when the alert job was queued, so a late (stranded) or duplicate alert can be told
-#   apart from a current one. Never the error message, other arguments, document
+#   found in the job arguments, and two UTC times: the failing job's first failure
+#   (Sidekiq's failed_at, "unknown" when the job has none, e.g. a retry: false job dying on
+#   its first run) and when the handler queued the alert job, so a late (stranded) or
+#   duplicate alert can be told apart from a current one. Never the error message, other arguments, document
 #   content, or a signer's name or email. The alert job's arguments carry only those
 #   facts, as strings (Sidekiq.strict_args! is on).
 # - Nothing here raises into Sidekiq: every failure is logged by class name and dropped.
@@ -57,8 +58,9 @@ module BobJobAlert
   ALERT_JOB_CLASS = 'BobJobAlertJob'
   STATUSES = { 'dead' => :dead, 'retrying' => :retrying }.freeze
   FACT_NAMES = %w[job_class queue error_class].freeze
-  # When the handler ran (the failure) and when the alert job was queued, UTC ISO 8601.
-  TIME_NAMES = %w[failed_at queued_at].freeze
+  # The failing job's first failure (Sidekiq's failed_at) and when the handler queued the
+  # alert job, as UTC ISO 8601 strings in the alert job's own argument.
+  TIME_NAMES = %w[first_failed_at queued_at].freeze
   TIME_REGEXP = /\A\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z\z/
 
   ID_KEYS = { 'submission_id' => :submission_id, 'submitter_id' => :submitter_id }.freeze
@@ -177,8 +179,23 @@ module BobJobAlert
       error_class: safe_name(exception ? exception.class.name : job['error_class']),
       submission_id: ids[:submission_id],
       submitter_id: ids[:submitter_id],
-      failed_at: utc_now
+      first_failed_at: sidekiq_time(job['failed_at'])
     }
+  end
+
+  # Sidekiq 8 stores failed_at as integer milliseconds since the epoch; jobs written by
+  # older Sidekiq versions have float seconds (as Sidekiq::JobRetry#time_for reads them).
+  # Returns a UTC ISO 8601 string, or nil for anything else.
+  def sidekiq_time(value)
+    time =
+      case value
+      when Float then Time.at(value) if value.finite? && value.positive?
+      when Integer then Time.at(value / 1000, value % 1000, :millisecond) if value.positive?
+      end
+
+    utc_time(time.utc.iso8601) if time
+  rescue StandardError
+    nil
   end
 
   def utc_now

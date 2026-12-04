@@ -12,7 +12,7 @@
 # - The recipient is read from BOB_ALERT_EMAIL when the job runs, not from its arguments;
 #   if the variable is unset or blank by then, the alert is dropped.
 # - Its argument is one Hash of strings (job class, queue, error class, status, any
-#   submission/submitter id, and the UTC failure and queue times); every value is checked
+#   submission/submitter id, and the UTC first-failure and alert-queued times); every value is checked
 #   again before the email is built. An alert queued before the times were added still
 #   sends, with "unknown" for both times.
 # - Sidekiq::Shutdown (an Interrupt, not a StandardError) is not rescued here: it reaches
