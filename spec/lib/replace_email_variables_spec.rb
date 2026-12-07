@@ -4,6 +4,8 @@
 # SIGN-3: also when the stripped name's first word contains "@" or "," (an email address as the
 # name, "Smith, Jane"); a leading space no longer hides the first name.
 # Everywhere else (document filenames) it stays as Submitter#first_name, as before.
+# BRAND-6: with shared_copy: true (one signed copy emailed to several signers) it reads "there";
+# shared_copy defaults to false, so every other caller is unchanged.
 RSpec.describe ReplaceEmailVariables do
   let(:account) { create(:account) }
   let(:user) { create(:user, account:) }
@@ -97,6 +99,73 @@ RSpec.describe ReplaceEmailVariables do
 
       expect(mail.subject).to eq('Ada, please sign')
       expect(html).to include('<p>Hi Ada,</p>')
+    end
+  end
+
+  describe '{submitter.first_name} in a signed copy shared by several signers' do
+    it 'reads "there" with shared_copy: true, even when the signer has a first name' do
+      submitter = submitter_named('Ada Lovelace')
+
+      expect(render('Hi {submitter.first_name},', submitter, email: true, shared_copy: true)).to eq('Hi there,')
+      expect(render('<p>Hi {submitter.first_name},</p>', submitter, email: true, shared_copy: true, html_escape: true))
+        .to eq('<p>Hi there,</p>')
+    end
+
+    it 'keeps the first name by default and with shared_copy: false' do
+      submitter = submitter_named('Ada Lovelace')
+
+      expect(render('Hi {submitter.first_name},', submitter, email: true)).to eq('Hi Ada,')
+      expect(render('Hi {submitter.first_name},', submitter, email: true, shared_copy: false)).to eq('Hi Ada,')
+    end
+
+    it 'leaves {submitter.first_name} outside an email unchanged' do
+      expect(render('[{submitter.first_name}]', submitter_named('Ada Lovelace'), shared_copy: true)).to eq('[Ada]')
+    end
+
+    it 'leaves the other variables unchanged' do
+      submitter = submitter_named('Ada Lovelace')
+
+      expect(render('{submitter.name}', submitter, email: true, shared_copy: true)).to eq('Ada Lovelace')
+      expect(render('{submitter.email}', submitter, email: true, shared_copy: true)).to eq('signer@example.com')
+      expect(render('{submitters[1].first_name}', submitter, email: true, shared_copy: true)).to eq('Ada')
+    end
+  end
+
+  describe '{submitter.first_name} in a sent signed copy' do
+    before do
+      template.update!(preferences: { 'documents_copy_email_attach_documents' => false,
+                                      'documents_copy_email_attach_audit' => false })
+      create(:account_config, account:, key: AccountConfig::SUBMITTER_DOCUMENTS_COPY_EMAIL_KEY,
+                              value: { 'subject' => '{submitter.first_name}, your signed copy',
+                                       'body' => "Hi {submitter.first_name},\n\nHere is your signed copy." })
+    end
+
+    def html_of(mail)
+      mail.html_part ? mail.html_part.body.to_s : mail.body.to_s
+    end
+
+    it 'keeps the first name for callers that do not pass shared_copy (e.g. the resend button)' do
+      mail = SubmitterMailer.documents_copy_email(submitter_named('Ada Lovelace'), sig: true)
+
+      expect(mail.subject).to eq('Ada, your signed copy')
+      expect(html_of(mail)).to include('<p>Hi Ada,</p>')
+    end
+
+    it 'reads "there" in the subject and body with shared_copy: true' do
+      mail = SubmitterMailer.documents_copy_email(submitter_named('Ada Lovelace'),
+                                                  to: 'a@example.com, b@example.com', shared_copy: true)
+
+      expect(mail.subject).to eq('there, your signed copy')
+      expect(html_of(mail)).to include('<p>Hi there,</p>')
+      expect(html_of(mail)).not_to include('Ada')
+    end
+
+    it 'keeps the first name in the other emails that share the custom content partial' do
+      create(:account_config, account:, key: AccountConfig::SUBMITTER_INVITATION_EMAIL_KEY,
+                              value: { 'subject' => 'Sign',
+                                       'body' => "Hi {submitter.first_name},\n\n{submitter.link}" })
+
+      expect(html_of(SubmitterMailer.invitation_email(submitter_named('Ada Lovelace')))).to include('<p>Hi Ada,</p>')
     end
   end
 

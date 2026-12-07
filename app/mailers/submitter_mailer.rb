@@ -139,9 +139,12 @@ class SubmitterMailer < ApplicationMailer
     end
   end
 
-  def documents_copy_email(submitter, to: nil, sig: false)
+  # BOB Pro (BRAND-6): shared_copy: true when this one email goes to several signers; see
+  # ReplaceEmailVariables::SUBMITTER_FIRST_NAME_FALLBACK. Defaults to false for other callers.
+  def documents_copy_email(submitter, to: nil, sig: false, shared_copy: false)
     @current_account = submitter.submission.account
     @submitter = submitter
+    @shared_copy = shared_copy
     @sig = submitter.signed_id(expires_in: SIGN_TTL, purpose: :download_completed) if sig
 
     template_preferences = @submitter.template&.preferences || {}
@@ -169,7 +172,11 @@ class SubmitterMailer < ApplicationMailer
 
     I18n.with_locale(@current_account.locale) do
       subject =
-        @subject.present? ? ReplaceEmailVariables.call(@subject, submitter:, email: true) : I18n.t(:your_document_copy)
+        if @subject.present?
+          ReplaceEmailVariables.call(@subject, submitter:, email: true, shared_copy:)
+        else
+          I18n.t(:your_document_copy)
+        end
 
       mail(from: from_address_for_submitter(submitter),
            to: to || @submitter.friendly_name,

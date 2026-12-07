@@ -174,7 +174,8 @@ class ProcessSubmitterCompletionJob
     if configs.value['bcc_recipients'] == true
       to.each { |to| SubmitterMailer.documents_copy_email(submitter, to:).deliver_later! }
     else
-      SubmitterMailer.documents_copy_email(submitter, to: to.join(', ')).deliver_later!
+      # BOB Pro (BRAND-6): one email to several signers greets "Hi there"; see SubmitterMailer.
+      SubmitterMailer.documents_copy_email(submitter, to: to.join(', '), shared_copy: to.size > 1).deliver_later!
     end
   end
 
