@@ -1,5 +1,5 @@
 <% if @body.present? %>
-  <%= render 'custom_content', content: @body, submitter: @submitter, sig: @sig %>
+  <%= render 'custom_content', content: @body, submitter: @submitter, sig: @sig, greeting_first_name: @greeting_first_name %>
 <% else %>
   <p><%= t('hi_there') %>,</p>
   <p><%= t('please_check_the_copy_of_your_name_in_the_email_attachments', name: @submitter.submission.name || @submitter.submission.template&.name) %>

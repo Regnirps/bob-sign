@@ -166,16 +166,33 @@ class ProcessSubmitterCompletionJob
   end
 
   def enqueue_copy_emails(submitter, configs)
-    to = submitter.submission.submitters.reject { |e| e.preferences['send_email'] == false }
-                  .sort_by { |e| e.completed_at || Time.current }.select(&:email?).map(&:friendly_name)
+    recipients = submitter.submission.submitters.reject { |e| e.preferences['send_email'] == false }
+                          .sort_by { |e| e.completed_at || Time.current }.select(&:email?)
 
-    return if to.blank?
+    return if recipients.blank?
 
+    # BOB Pro (BRAND-6): {submitter.first_name} greets the person the email goes to, not the
+    # completing signer: each recipient's own first name in one email per signer (bcc_recipients)
+    # or when one signer gets the copy, and "there" when one email goes to several signers.
+    # Everything else in the email still comes from the completing submitter.
     if configs.value['bcc_recipients'] == true
-      to.each { |to| SubmitterMailer.documents_copy_email(submitter, to:).deliver_later! }
+      recipients.each do |recipient|
+        SubmitterMailer.documents_copy_email(submitter, to: recipient.friendly_name,
+                                                        greeting_first_name: copy_greeting_first_name([recipient]))
+                       .deliver_later!
+      end
     else
-      SubmitterMailer.documents_copy_email(submitter, to: to.join(', ')).deliver_later!
+      SubmitterMailer.documents_copy_email(submitter, to: recipients.map(&:friendly_name).join(', '),
+                                                      greeting_first_name: copy_greeting_first_name(recipients))
+                     .deliver_later!
     end
+  end
+
+  # BOB Pro (BRAND-6): the greeting for one signed-copy email; see enqueue_copy_emails.
+  def copy_greeting_first_name(recipients)
+    return ReplaceEmailVariables::SUBMITTER_FIRST_NAME_FALLBACK if recipients.size > 1
+
+    ReplaceEmailVariables.email_greeting_first_name(recipients.first)
   end
 
   def build_bcc_addresses(submission)
