@@ -1,1 +1,1 @@
-<%= MarkdownToHtml.call(ReplaceEmailVariables.call(local_assigns[:content], submitter: local_assigns[:submitter], sig: local_assigns[:sig], email: true, shared_copy: local_assigns[:shared_copy] == true)) %>
+<%= MarkdownToHtml.call(ReplaceEmailVariables.call(local_assigns[:content], submitter: local_assigns[:submitter], sig: local_assigns[:sig], email: true, greeting_first_name: local_assigns[:greeting_first_name])) %>

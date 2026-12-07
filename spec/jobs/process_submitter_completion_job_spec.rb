@@ -50,8 +50,9 @@ RSpec.describe ProcessSubmitterCompletionJob do
   end
 
   # BRAND-6 (DECISIONS 2026-12-07 (e)): one signed copy sent to several signers in a single email
-  # greets "Hi there" instead of the last signer's first name. One recipient, and one email per
-  # signer (bcc_recipients), keep today's greeting.
+  # greets "Hi there" instead of the last signer's first name. One email per signer
+  # (bcc_recipients), and one email to a single signer, greet that recipient by their own first
+  # name (SIGN-3 fallback "there"), not the completing signer's.
   describe '#enqueue_copy_emails', sidekiq: :inline do
     let(:signer_names) { ['Ada Lovelace', 'Grace Hopper', 'Alan Turing'] }
     let(:deliveries) { ActionMailer::Base.deliveries }
@@ -152,6 +153,23 @@ RSpec.describe ProcessSubmitterCompletionJob do
       expect(html_of(deliveries.first)).to include('<p>Hi Alan,</p>')
     end
 
+    it 'greets the one remaining recipient by their own first name when the completing signer opted out' do
+      set_copy_email_config
+      signers = create_signers(signer_names.first(2))
+      signers.last.update!(preferences: { 'send_email' => false })
+
+      enqueue_copy_emails(signers.last)
+
+      expect(deliveries.size).to eq(1)
+
+      mail = deliveries.first
+
+      expect(mail.to).to eq(%w[ada@example.com])
+      expect(mail.subject).to eq('Ada, your signed copy')
+      expect(html_of(mail)).to include('<p>Hi Ada,</p>')
+      expect(html_of(mail)).not_to include('Grace')
+    end
+
     it 'keeps the SIGN-3 fallback for one signer with no usable first name' do
       set_copy_email_config
       signer = create_signers(['Smith, Jane']).first
@@ -162,7 +180,7 @@ RSpec.describe ProcessSubmitterCompletionJob do
       expect(html_of(deliveries.first)).to include('<p>Hi there,</p>')
     end
 
-    it "keeps today's greeting in each email when bcc_recipients sends one email per signer" do
+    it 'greets each recipient by their own first name when bcc_recipients sends one email per signer' do
       set_copy_email_config(bcc_recipients: true)
       signers = create_signers(signer_names)
 
@@ -170,8 +188,23 @@ RSpec.describe ProcessSubmitterCompletionJob do
 
       expect(deliveries.size).to eq(3)
       expect(deliveries.map(&:to)).to eq([%w[ada@example.com], %w[grace@example.com], %w[alan@example.com]])
-      expect(deliveries.map(&:subject)).to all(eq('Alan, your signed copy'))
-      expect(deliveries.map { |mail| html_of(mail) }).to all(include('<p>Hi Alan,</p>'))
+      expect(deliveries.map(&:subject)).to eq(['Ada, your signed copy', 'Grace, your signed copy',
+                                               'Alan, your signed copy'])
+      expect(deliveries.map { |mail| html_of(mail) })
+        .to match([include('<p>Hi Ada,</p>'), include('<p>Hi Grace,</p>'), include('<p>Hi Alan,</p>')])
+      expect(html_of(deliveries.first)).not_to include('Alan')
+    end
+
+    it 'keeps the SIGN-3 fallback for a recipient with no usable first name when bcc_recipients is on' do
+      set_copy_email_config(bcc_recipients: true)
+      signers = create_signers(['Smith, Jane', 'Alan Turing'])
+
+      enqueue_copy_emails(signers.last)
+
+      expect(deliveries.map(&:to)).to eq([%w[smith@example.com], %w[alan@example.com]])
+      expect(deliveries.map(&:subject)).to eq(['there, your signed copy', 'Alan, your signed copy'])
+      expect(html_of(deliveries.first)).to include('<p>Hi there,</p>')
+      expect(html_of(deliveries.last)).to include('<p>Hi Alan,</p>')
     end
   end
 end

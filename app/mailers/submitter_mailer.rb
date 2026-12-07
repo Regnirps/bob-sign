@@ -139,12 +139,13 @@ class SubmitterMailer < ApplicationMailer
     end
   end
 
-  # BOB Pro (BRAND-6): shared_copy: true when this one email goes to several signers; see
-  # ReplaceEmailVariables::SUBMITTER_FIRST_NAME_FALLBACK. Defaults to false for other callers.
-  def documents_copy_email(submitter, to: nil, sig: false, shared_copy: false)
+  # BOB Pro (BRAND-6): greeting_first_name is what {submitter.first_name} reads in this email's
+  # subject and body (the recipient's own first name, or "there" for a copy shared by several
+  # signers); see ReplaceEmailVariables.call. Defaults to nil, the submitter's own, for other callers.
+  def documents_copy_email(submitter, to: nil, sig: false, greeting_first_name: nil)
     @current_account = submitter.submission.account
     @submitter = submitter
-    @shared_copy = shared_copy
+    @greeting_first_name = greeting_first_name
     @sig = submitter.signed_id(expires_in: SIGN_TTL, purpose: :download_completed) if sig
 
     template_preferences = @submitter.template&.preferences || {}
@@ -173,7 +174,7 @@ class SubmitterMailer < ApplicationMailer
     I18n.with_locale(@current_account.locale) do
       subject =
         if @subject.present?
-          ReplaceEmailVariables.call(@subject, submitter:, email: true, shared_copy:)
+          ReplaceEmailVariables.call(@subject, submitter:, email: true, greeting_first_name:)
         else
           I18n.t(:your_document_copy)
         end

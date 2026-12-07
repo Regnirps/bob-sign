@@ -52,12 +52,14 @@ module ReplaceEmailVariables
     first_name
   end
 
-  # BOB Pro (BRAND-6): when one signed copy goes to several signers in a single email
-  # (shared_copy: true), {submitter.first_name} in that email reads "there" too, so the
-  # greeting does not use the last signer's name for everyone. Defaults to false.
+  # BOB Pro (BRAND-6): greeting_first_name, when given, is what {submitter.first_name} reads in an
+  # email instead of the submitter's own first name. The signed-copy job passes each recipient's
+  # own email_greeting_first_name, or "there" when one email goes to several signers, so the copy
+  # never greets everyone by the completing signer's name. Defaults to nil: every other caller
+  # is unchanged. All other variables still come from the submitter.
   # rubocop:disable-next Metrics
   def call(text, submitter:, tracking_event_type: 'click_email', html_escape: false, sig: nil, email: false,
-           shared_copy: false)
+           greeting_first_name: nil)
     text = replace(text, TEMPLATE_NAME, html_escape:) do
       (submitter.template || submitter.submission.template || submitter.submission).name
     end
@@ -72,10 +74,8 @@ module ReplaceEmailVariables
     text = replace(text, SUBMITTER_PHONE, html_escape:) { submitter.phone }
     text = replace(text, SUBMITTER_NAME, html_escape:) { submitter.name || submitter.email || submitter.phone }
     text = replace(text, SUBMITTER_FIRST_NAME, html_escape:) do
-      if email && shared_copy
-        SUBMITTER_FIRST_NAME_FALLBACK
-      elsif email
-        email_greeting_first_name(submitter)
+      if email
+        greeting_first_name || email_greeting_first_name(submitter)
       else
         submitter.first_name
       end

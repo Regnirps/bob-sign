@@ -4,8 +4,9 @@
 # SIGN-3: also when the stripped name's first word contains "@" or "," (an email address as the
 # name, "Smith, Jane"); a leading space no longer hides the first name.
 # Everywhere else (document filenames) it stays as Submitter#first_name, as before.
-# BRAND-6: with shared_copy: true (one signed copy emailed to several signers) it reads "there";
-# shared_copy defaults to false, so every other caller is unchanged.
+# BRAND-6: with greeting_first_name: (the signed-copy job passes the recipient's own first name,
+# or "there" for a copy shared by several signers) it reads that value in an email; it defaults
+# to nil, so every other caller is unchanged.
 RSpec.describe ReplaceEmailVariables do
   let(:account) { create(:account) }
   let(:user) { create(:user, account:) }
@@ -102,32 +103,44 @@ RSpec.describe ReplaceEmailVariables do
     end
   end
 
-  describe '{submitter.first_name} in a signed copy shared by several signers' do
-    it 'reads "there" with shared_copy: true, even when the signer has a first name' do
+  describe '{submitter.first_name} with greeting_first_name' do
+    it 'reads the given greeting in an email, even when the signer has a first name' do
       submitter = submitter_named('Ada Lovelace')
 
-      expect(render('Hi {submitter.first_name},', submitter, email: true, shared_copy: true)).to eq('Hi there,')
-      expect(render('<p>Hi {submitter.first_name},</p>', submitter, email: true, shared_copy: true, html_escape: true))
+      expect(render('Hi {submitter.first_name},', submitter, email: true, greeting_first_name: 'there'))
+        .to eq('Hi there,')
+      expect(render('Hi {submitter.first_name},', submitter, email: true, greeting_first_name: 'Grace'))
+        .to eq('Hi Grace,')
+      expect(render('<p>Hi {submitter.first_name},</p>', submitter,
+                    email: true, greeting_first_name: 'there', html_escape: true))
         .to eq('<p>Hi there,</p>')
     end
 
-    it 'keeps the first name by default and with shared_copy: false' do
+    it 'html-escapes the given greeting like any other value' do
+      expect(render('<p>Hi {submitter.first_name},</p>', submitter_named('Ada Lovelace'),
+                    email: true, greeting_first_name: '<b>', html_escape: true))
+        .to eq('<p>Hi &lt;b&gt;,</p>')
+    end
+
+    it "keeps the signer's own first name by default and with greeting_first_name: nil" do
       submitter = submitter_named('Ada Lovelace')
 
       expect(render('Hi {submitter.first_name},', submitter, email: true)).to eq('Hi Ada,')
-      expect(render('Hi {submitter.first_name},', submitter, email: true, shared_copy: false)).to eq('Hi Ada,')
+      expect(render('Hi {submitter.first_name},', submitter, email: true, greeting_first_name: nil)).to eq('Hi Ada,')
     end
 
     it 'leaves {submitter.first_name} outside an email unchanged' do
-      expect(render('[{submitter.first_name}]', submitter_named('Ada Lovelace'), shared_copy: true)).to eq('[Ada]')
+      expect(render('[{submitter.first_name}]', submitter_named('Ada Lovelace'), greeting_first_name: 'there'))
+        .to eq('[Ada]')
     end
 
     it 'leaves the other variables unchanged' do
       submitter = submitter_named('Ada Lovelace')
 
-      expect(render('{submitter.name}', submitter, email: true, shared_copy: true)).to eq('Ada Lovelace')
-      expect(render('{submitter.email}', submitter, email: true, shared_copy: true)).to eq('signer@example.com')
-      expect(render('{submitters[1].first_name}', submitter, email: true, shared_copy: true)).to eq('Ada')
+      expect(render('{submitter.name}', submitter, email: true, greeting_first_name: 'there')).to eq('Ada Lovelace')
+      expect(render('{submitter.email}', submitter, email: true, greeting_first_name: 'there'))
+        .to eq('signer@example.com')
+      expect(render('{submitters[1].first_name}', submitter, email: true, greeting_first_name: 'there')).to eq('Ada')
     end
   end
 
@@ -144,16 +157,16 @@ RSpec.describe ReplaceEmailVariables do
       mail.html_part ? mail.html_part.body.to_s : mail.body.to_s
     end
 
-    it 'keeps the first name for callers that do not pass shared_copy (e.g. the resend button)' do
+    it 'keeps the first name for callers that do not pass greeting_first_name (e.g. the resend button)' do
       mail = SubmitterMailer.documents_copy_email(submitter_named('Ada Lovelace'), sig: true)
 
       expect(mail.subject).to eq('Ada, your signed copy')
       expect(html_of(mail)).to include('<p>Hi Ada,</p>')
     end
 
-    it 'reads "there" in the subject and body with shared_copy: true' do
+    it 'reads the given greeting_first_name in the subject and body' do
       mail = SubmitterMailer.documents_copy_email(submitter_named('Ada Lovelace'),
-                                                  to: 'a@example.com, b@example.com', shared_copy: true)
+                                                  to: 'a@example.com, b@example.com', greeting_first_name: 'there')
 
       expect(mail.subject).to eq('there, your signed copy')
       expect(html_of(mail)).to include('<p>Hi there,</p>')
