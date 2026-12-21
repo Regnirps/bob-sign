@@ -7,11 +7,15 @@
 # BRAND-6: with greeting_first_name: (the signed-copy job passes the recipient's own first name,
 # or "there" for a copy shared by several signers) it reads that value in an email; it defaults
 # to nil, so every other caller is unchanged.
+# UPD-344 (DocuSeal 3.4.4): custom email content passes markdown_escape: true, so a value such as
+# a signer's name is shown as typed and never becomes a link or emphasis; the BRAND-6 greeting
+# keeps working with it.
 RSpec.describe ReplaceEmailVariables do
   let(:account) { create(:account) }
   let(:user) { create(:user, account:) }
   let(:template) { create(:template, account:, author: user, only_field_types: %w[text]) }
   let(:submission) { create(:submission, template:, created_by_user: user) }
+  let(:markdown_name) { 'Jo *Bold* [x](https://evil.example)' }
 
   def submitter_named(name, email: 'signer@example.com')
     create(:submitter, submission:, uuid: template.submitters.first['uuid'], name:, email:)
@@ -179,6 +183,99 @@ RSpec.describe ReplaceEmailVariables do
                                        'body' => "Hi {submitter.first_name},\n\n{submitter.link}" })
 
       expect(html_of(SubmitterMailer.invitation_email(submitter_named('Ada Lovelace')))).to include('<p>Hi Ada,</p>')
+    end
+  end
+
+  describe '{submitter.first_name} with markdown_escape (UPD-344)' do
+    it 'reads the plain greeting exactly as before' do
+      submitter = submitter_named('Avery Quill', email: 'avery@example.com')
+
+      expect(render('Hi {submitter.first_name},', submitter, email: true, markdown_escape: true)).to eq('Hi Avery,')
+      expect(render('Hi {submitter.first_name},', submitter,
+                    email: true, greeting_first_name: 'Avery', markdown_escape: true))
+        .to eq('Hi Avery,')
+      expect(render('Hi {submitter.first_name},', submitter,
+                    email: true, greeting_first_name: 'there', markdown_escape: true))
+        .to eq('Hi there,')
+      expect(render('Hi {submitter.first_name},', submitter_named(nil), email: true, markdown_escape: true))
+        .to eq('Hi there,')
+      expect(render('Hi {submitter.first_name},', submitter_named('Smith, Jane'), email: true, markdown_escape: true))
+        .to eq('Hi there,')
+    end
+
+    it 'escapes markdown characters in the greeting, the given greeting and other values' do
+      submitter = submitter_named('*Jo* Roe', email: 'jo@example.com')
+
+      expect(render('Hi {submitter.first_name},', submitter, email: true, markdown_escape: true))
+        .to eq('Hi &#42;Jo&#42;,')
+      expect(render('Hi {submitter.first_name},', submitter,
+                    email: true, greeting_first_name: '[x](/y)', markdown_escape: true))
+        .to eq('Hi &#91;x&#93;(/y),')
+      expect(render('{submitter.name}', submitter_named(markdown_name), email: true, markdown_escape: true))
+        .to eq('Jo &#42;Bold&#42; &#91;x&#93;(https://evil.example)')
+    end
+
+    it 'does not escape without markdown_escape' do
+      expect(render('Hi {submitter.first_name},', submitter_named('*Jo* Roe'), email: true)).to eq('Hi *Jo*,')
+    end
+  end
+
+  describe 'custom email content with a markdown-like signer name (UPD-344)' do
+    before do
+      template.update!(preferences: { 'documents_copy_email_attach_documents' => false,
+                                      'documents_copy_email_attach_audit' => false })
+      create(:account_config, account:, key: AccountConfig::SUBMITTER_DOCUMENTS_COPY_EMAIL_KEY,
+                              value: { 'subject' => 'Your signed copy',
+                                       'body' => "Hi {submitter.first_name},\n\nSigned by {submitter.name}." })
+    end
+
+    def html_of(mail)
+      mail.html_part ? mail.html_part.body.to_s : mail.body.to_s
+    end
+
+    def text_of(html)
+      Nokogiri::HTML(html).text
+    end
+
+    it 'keeps the plain-name greeting and body as before' do
+      html = html_of(SubmitterMailer.documents_copy_email(submitter_named('Avery Quill'), sig: true))
+
+      expect(html).to include('<p>Hi Avery,</p>')
+      expect(html).to include('<p>Signed by Avery Quill.</p>')
+    end
+
+    it 'keeps "there" for a copy shared by several signers' do
+      html = html_of(SubmitterMailer.documents_copy_email(submitter_named('Avery Quill'),
+                                                          to: 'a@example.com, b@example.com',
+                                                          greeting_first_name: 'there'))
+
+      expect(html).to include('<p>Hi there,</p>')
+    end
+
+    it 'shows the name as typed, never as a hidden link or emphasis' do
+      html = html_of(SubmitterMailer.documents_copy_email(submitter_named('*Jo* Bold [x](/evil)'), sig: true))
+
+      expect(html).not_to include('<em>')
+      expect(html).not_to include('<strong>')
+      expect(html).not_to include('<a href="/evil"')
+      expect(text_of(html)).to include('Hi *Jo*,')
+      expect(text_of(html)).to include('Signed by *Jo* Bold [x](/evil).')
+    end
+
+    it 'does not turn a markdown link in the name into a link with other text' do
+      html = html_of(SubmitterMailer.documents_copy_email(submitter_named(markdown_name), sig: true))
+
+      expect(html).not_to include('<em>')
+      expect(html).not_to include('>x</a>')
+      expect(text_of(html)).to include('Hi Jo,')
+      expect(text_of(html)).to include('Signed by Jo *Bold* [x](https://evil.example).')
+    end
+
+    it 'renders the same name as a link and emphasis without the escape, which is what it prevents' do
+      html = MarkdownToHtml.call(render('Signed by {submitter.name}.', submitter_named(markdown_name), email: true))
+
+      expect(html).to include('<em>Bold</em>')
+      expect(html).to include('<a href="https://evil.example">x</a>')
     end
   end
 
