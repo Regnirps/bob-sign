@@ -4,7 +4,7 @@ Rails.application.routes.draw do
   mount LetterOpenerWeb::Engine, at: '/letter_opener' if Rails.env.development?
 
   if !Docuseal.multitenant? && defined?(Sidekiq::Web)
-    authenticated :user, ->(u) { u.sidekiq? } do
+    authenticated :user, ->(u) { u.sidekiq? && SignInSession.state(u) == SignInSession::ACTIVE } do
       mount Sidekiq::Web => '/jobs'
     end
   end

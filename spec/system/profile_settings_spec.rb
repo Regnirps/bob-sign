@@ -47,9 +47,9 @@ RSpec.describe 'Profile Settings' do
 
   context 'when changes password' do
     it 'updates password' do
-      fill_in 'New password', with: 'newpassword'
-      fill_in 'Confirm new password', with: 'newpassword'
-      fill_in 'Current password', with: 'password'
+      fill_in 'New password', with: 'new_password'
+      fill_in 'Confirm new password', with: 'new_password'
+      fill_in 'Current password', with: 'strong_password'
 
       all(:button, 'Update')[1].click
 
@@ -57,9 +57,9 @@ RSpec.describe 'Profile Settings' do
     end
 
     it 'does not update if password confirmation does not match' do
-      fill_in 'New password', with: 'newpassword'
-      fill_in 'Confirm new password', with: 'newpassword1'
-      fill_in 'Current password', with: 'password'
+      fill_in 'New password', with: 'new_password'
+      fill_in 'Confirm new password', with: 'new_password1'
+      fill_in 'Current password', with: 'strong_password'
 
       all(:button, 'Update')[1].click
 
@@ -67,8 +67,8 @@ RSpec.describe 'Profile Settings' do
     end
 
     it 'does not update if current password is incorrect' do
-      fill_in 'New password', with: 'newpassword'
-      fill_in 'Confirm new password', with: 'newpassword'
+      fill_in 'New password', with: 'new_password'
+      fill_in 'Confirm new password', with: 'new_password'
       fill_in 'Current password', with: 'wrongpassword'
 
       all(:button, 'Update')[1].click
@@ -77,7 +77,7 @@ RSpec.describe 'Profile Settings' do
     end
 
     it 'resets password and signs in with new password', sidekiq: :inline do
-      fill_in 'New password', with: 'newpassword'
+      fill_in 'New password', with: 'new_password'
       accept_confirm('Are you sure?') do
         find('label', text: 'Click here').click
       end
