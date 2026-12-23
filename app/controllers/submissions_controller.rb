@@ -1,8 +1,12 @@
 # frozen_string_literal: true
 
 class SubmissionsController < ApplicationController
+  include ArchiveOrDelete
+
   load_and_authorize_resource :template, only: %i[new create]
-  load_and_authorize_resource :submission, only: %i[show destroy]
+  load_and_authorize_resource :submission, only: :show
+  load_resource :submission, only: :destroy
+  before_action(only: :destroy) { authorize_archive_or_delete!(@submission) }
 
   prepend_before_action :maybe_redirect_com, only: %i[show]
 
@@ -50,7 +54,7 @@ class SubmissionsController < ApplicationController
   def create
     return redirect_to template_path(@template), alert: I18n.t('template_has_been_archived') if @template.archived_at?
 
-    save_template_message(@template, params) if params[:save_message] == '1' && can?(:update, @template)
+    save_template_message(@template, params) if params[:save_message] == '1'
 
     [params.delete(:subject), params.delete(:body)] if params[:is_custom_message] != '1'
 
@@ -83,7 +87,7 @@ class SubmissionsController < ApplicationController
 
   def destroy
     notice =
-      if params[:permanently].in?(['true', true])
+      if permanently?
         @submission.destroy!
 
         I18n.t('submission_has_been_removed')
@@ -100,7 +104,8 @@ class SubmissionsController < ApplicationController
 
       render turbo_stream: [turbo_stream.remove(@submission), turbo_stream.append_all('body', partial: 'shared/flash')]
     else
-      redirect_back(fallback_location: @submission.template_id ? template_path(@submission.template) : root_path,
+      template = @submission.template
+      redirect_back(fallback_location: template && can?(:read, template) ? template_path(template) : root_path,
                     notice:)
     end
   end
@@ -125,10 +130,15 @@ class SubmissionsController < ApplicationController
   end
 
   def save_template_message(template, params)
-    template.preferences['request_email_subject'] = params[:subject] if params[:subject].present?
-    template.preferences['request_email_body'] = params[:body] if params[:body].present?
+    # BOB Pro: takes turns with an Admin sharing the template, so the permission is the latest.
+    template.with_lock do
+      next unless can?(:update, template)
 
-    template.save!
+      template.preferences['request_email_subject'] = params[:subject] if params[:subject].present?
+      template.preferences['request_email_body'] = params[:body] if params[:body].present?
+
+      template.save!
+    end
   end
 
   def submissions_params

@@ -43,7 +43,7 @@ export default class extends HTMLElement {
       withRevisionsMenu: this.dataset.withRevisionsMenu === 'true',
       editable: this.dataset.editable !== 'false',
       authenticityToken: document.querySelector('meta[name="csrf-token"]')?.content,
-      withCustomFields: true,
+      withCustomFields: this.dataset.withCustomFields !== 'false',
       withPayment: this.dataset.withPayment === 'true',
       isStripeConnected: this.dataset.isPaymentConnected === 'true' || this.dataset.isStripeConnected === 'true',
       withStripe: this.dataset.withStripe !== 'false',

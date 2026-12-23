@@ -121,19 +121,19 @@ class ProcessSubmitterCompletionJob
     submission = submitter.submission
     template = submitter.template
 
-    user = submission.created_by_user || template.author
+    user = submission.owner
 
     copy_email_configs = AccountConfigs.find_or_initialize_for_key(submitter.account,
                                                                    AccountConfig::SUBMITTER_DOCUMENTS_COPY_EMAIL_KEY)
 
     is_copy_email_enabled = documents_copy_email_enabled?(submitter, copy_email_configs)
 
-    if submitter.account.users.exists?(id: user.id) && submission.preferences['send_email'] != false &&
+    if (user.nil? || submitter.account.users.exists?(id: user.id)) && submission.preferences['send_email'] != false &&
        (!template || template.preferences['completed_notification_email_enabled'] != false)
-      user_submitter = submission.submitters.find { |s| s.email == user.email }
+      user_submitter = submission.submitters.find { |s| s.email == user.email } if user
 
       is_sent_to_user =
-        if user.role != 'integration' && Users.send_emails?(user) &&
+        if user && user.role != 'integration' && Users.send_emails?(user) &&
            (!user_submitter || user_submitter.preferences['send_email'] == false || !is_copy_email_enabled) &&
            user.user_configs.find_by(key: UserConfig::RECEIVE_COMPLETED_EMAIL)&.value != false
           SubmitterMailer.completed_email(submitter, user).deliver_later!
@@ -148,12 +148,12 @@ class ProcessSubmitterCompletionJob
   end
 
   def enqueue_bcc_completed_emails(submitter, user, is_sent_to_user)
-    bcc_addresses = build_bcc_addresses(submitter.submission).uniq
+    bcc_addresses = HiddenCopies.for_submission(submitter.submission)
 
     raise TooManyBcc, submitter.account_id if Docuseal.multitenant? && bcc_addresses.size > BCC_LIMIT
 
     bcc_addresses.each do |to|
-      next if is_sent_to_user && to == user.email
+      next if is_sent_to_user && to.casecmp?(user.email)
 
       SubmitterMailer.completed_email(submitter, user, to:).deliver_later!
     end
@@ -193,15 +193,6 @@ class ProcessSubmitterCompletionJob
     return ReplaceEmailVariables::SUBMITTER_FIRST_NAME_FALLBACK if recipients.size > 1
 
     ReplaceEmailVariables.email_greeting_first_name(recipients.first)
-  end
-
-  def build_bcc_addresses(submission)
-    bcc = submission.preferences['bcc_completed'].presence ||
-          submission.template&.preferences&.dig('bcc_completed').presence ||
-          submission.account.account_configs
-                    .find_by(key: AccountConfig::BCC_EMAILS)&.value
-
-    bcc.to_s.scan(User::EMAIL_REGEXP)
   end
 
   def enqueue_next_submitter_request_notification(submitter)

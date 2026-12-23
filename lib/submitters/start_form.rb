@@ -48,7 +48,7 @@ module Submitters
         if find_params.compact_blank.blank?
           Submitter.new
         else
-          build_submitters_scope(template, exclude_completed:).find_or_initialize_by(find_params)
+          lookup_scope(template, exclude_completed:, current_user:).find_or_initialize_by(find_params)
         end
 
       if submitter.persisted? && !can_reopen?(template, submitter, request:, current_user:)
@@ -60,9 +60,9 @@ module Submitters
       submitter
     end
 
-    def build_submitters_scope(template, exclude_completed: false, source: nil)
+    def build_submitters_scope(template, exclude_completed: false, **submission_attrs)
       submissions = template.submissions.non_expired.active
-      submissions = submissions.where(source:) if source
+      submissions = submissions.where(submission_attrs) if submission_attrs.present?
 
       Submitter
         .where(template_id: template.id)
@@ -73,7 +73,26 @@ module Submitters
         .then { |rel| exclude_completed ? rel.where(completed_at: nil) : rel }
     end
 
-    def assign_submission_attributes(submitter, template, ip:, user_agent:, source: :link, resubmit_submitter: nil)
+    # BOB Pro: whom the start form looks for. Without a public link only a signed-in person gets here, and a match says
+    # that this email has a document, so anyone but an Admin looks among the documents they own.
+    def lookup_scope(template, exclude_completed:, current_user:)
+      scope = build_submitters_scope(template, exclude_completed:)
+
+      return scope if template.shared_link? || current_user.nil? || current_user.active_admin?
+
+      scope.where(submission_id: Submissions::Owner.scope(current_user).select(:id))
+    end
+
+    # What a signer's resubmit records: the sender of the original, whatever its source, and no one when it had none.
+    # A row with no sender keeps its source, so it does not turn into a public-link one of the template's author.
+    def resubmit_submission_attrs(submission)
+      source = submission.source if submission.source_self? || submission.created_by_user_id.nil?
+
+      { created_by_user_id: submission.created_by_user_id, source: source || 'link' }
+    end
+
+    def assign_submission_attributes(submitter, template, ip:, user_agent:, source: :link, resubmit_submitter: nil,
+                                     created_by_user_id: nil)
       submitter.assign_attributes(
         uuid: first_submitter_uuid(template),
         ip:,
@@ -96,6 +115,7 @@ module Submitters
                                               template_submitters: template.submitters,
                                               expire_at: Templates.build_default_expire_at(template),
                                               submitters: [submitter],
+                                              created_by_user_id:,
                                               source:)
 
       Submissions::CreateFromSubmitters.maybe_set_dynamic_documents(submitter.submission)

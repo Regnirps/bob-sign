@@ -29,9 +29,11 @@
         <li>
           <%= link_to t('profile'), settings_profile_index_path, class: 'text-base hover:bg-base-300', data: nav_link_data %>
         </li>
-        <li>
-          <%= link_to t('account'), settings_account_path, class: 'text-base hover:bg-base-300', data: nav_link_data %>
-        </li>
+        <% if can?(:read, current_account) %>
+          <li>
+            <%= link_to t('account'), settings_account_path, class: 'text-base hover:bg-base-300', data: nav_link_data %>
+          </li>
+        <% end %>
         <% if ((!Docuseal.multitenant? && ENV['SMTP_ADDRESS'].blank?) || EncryptedConfig.exists?(key: EncryptedConfig::EMAIL_SMTP_KEY, account: current_account)) && can?(:read, EncryptedConfig.new(key: EncryptedConfig::EMAIL_SMTP_KEY, account: current_account)) && true_user == current_user %>
           <li>
             <%= link_to t('email'), settings_email_index_path, class: 'text-base hover:bg-base-300', data: nav_link_data %>
@@ -64,7 +66,7 @@
             <%= link_to t('personalization'), settings_personalization_path, class: 'text-base hover:bg-base-300', data: nav_link_data %>
           </li>
         <% end %>
-        <% if can?(:read, User) %>
+        <% if can?(:manage, current_account) %>
           <li>
             <%= link_to t('users'), settings_users_path, class: 'text-base hover:bg-base-300', data: nav_link_data %>
           </li>
@@ -117,6 +119,10 @@
               </li>
             <% end %>
           <% end %>
+        <% elsif !Docuseal.multitenant? && can?(:read, McpToken) && can?(:manage, :mcp) %>
+          <li>
+            <%= link_to 'MCP', settings_mcp_index_path, class: 'text-base hover:bg-base-300', data: nav_link_data %>
+          </li>
         <% end %>
       </ul>
     </menu-active>

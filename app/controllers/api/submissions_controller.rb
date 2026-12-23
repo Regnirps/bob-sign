@@ -2,12 +2,17 @@
 
 module Api
   class SubmissionsController < ApiBaseController
+    include ArchiveOrDelete
+
     SUBMISSION_COLUMNS = %i[id name slug source submitters_order expire_at completed_at created_at updated_at
                             archived_at variables template_id template_submitters created_by_user_id].freeze
-    TEMPLATE_COLUMNS = %i[id name external_id created_at updated_at folder_id submitters].freeze
+    TEMPLATE_COLUMNS = %i[id name external_id created_at updated_at folder_id submitters
+                          account_id author_id shared_with_team].freeze
 
     load_and_authorize_resource :template, only: :create
-    load_and_authorize_resource :submission, only: %i[show index update destroy]
+    load_and_authorize_resource :submission, only: %i[show index update]
+    load_resource :submission, only: :destroy
+    before_action(only: :destroy) { authorize_archive_or_delete!(@submission) }
 
     before_action only: :create do
       authorize!(:create, Submission)
@@ -40,8 +45,8 @@ module Api
 
       render json: {
         data: submissions.map do |s|
-          Submissions::SerializeForApi.call(s, s.submitters, params,
-                                            with_events: false, with_documents: false, with_values: false, expires_at:)
+          serialize_submission(s, s.submitters, with_events: false, with_documents: false, with_values: false,
+                                                expires_at:)
         end,
         pagination: {
           count: submissions.size,
@@ -64,7 +69,7 @@ module Api
         @submission.audit_trail_attachment = Submissions::EnsureAuditGenerated.call(@submission)
       end
 
-      render json: Submissions::SerializeForApi.call(@submission, submitters, params)
+      render json: serialize_submission(@submission, submitters)
     end
 
     def create
@@ -120,11 +125,11 @@ module Api
 
       SearchEntries.enqueue_reindex(@submission) if @submission.saved_change_to_name?
 
-      render json: Submissions::SerializeForApi.call(@submission, nil, params, with_events: false)
+      render json: serialize_submission(@submission, nil, with_events: false)
     end
 
     def destroy
-      if params[:permanently].in?(['true', true])
+      if permanently?
         @submission.destroy!
       else
         @submission.update!(archived_at: Time.current)
@@ -137,10 +142,14 @@ module Api
 
     private
 
+    def serialize_submission(submission, submitters, **)
+      without_hidden_folder(Submissions::SerializeForApi.call(submission, submitters, params, **), submission.template)
+    end
+
     def assign_submission_attrs(submission, attrs)
       archived = attrs.key?(:archived) ? attrs[:archived] : attrs[:archived_at]
 
-      if archived.in?([true, false, 'true', 'false']) && current_ability.can?(:destroy, submission)
+      if archived.in?([true, false, 'true', 'false']) && current_ability.can?(:archive, submission)
         submission.archived_at = archived.in?(Submitters::TRUE_VALUES) ? Time.current : nil
       end
 

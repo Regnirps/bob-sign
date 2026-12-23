@@ -576,6 +576,22 @@ en: &en
   editor: Editor
   viewer: Viewer
   member: Member
+  an_account_needs_at_least_one_active_admin: An account needs at least one active Admin, so nothing was changed.
+  only_an_admin_can_change_an_email: Only an Admin can change a login email.
+  this_document_cannot_be_resubmitted_because_it_has_no_recorded_sender: This document can't be signed again from here because it has no recorded sender. Please ask the person who sent it for a new one.
+  shared_with_the_team: Shared with the team
+  everyone_can_use_it_and_only_admins_can_change_it: Everyone can send from it and copy it. Only Admins can change it.
+  this_template_sends_a_hidden_copy_of_every_signed_document_to: 'This template sends a hidden copy of every signed document to:'
+  belongs_to_someone_who_is_not_an_admin_and_will_be_cleared: belongs to someone who is not an Admin, so it will be cleared
+  once_shared_that_includes_documents_sent_by_everyone_on_the_team: Once shared, that includes documents sent by everyone on the team.
+  keep_the_address_and_share: Keep and share
+  clear_the_address_and_share: Clear and share
+  hidden_copy_addresses: Hidden copy addresses
+  email_gets_no_hidden_copies: "%{email} gets no hidden copies."
+  email_still_gets_hidden_copies_of_signed_documents_from: "%{email} still gets hidden copies of signed documents from:"
+  the_account_setting: The account's notification settings
+  clear_the_address: Clear the address
+  keep_the_address: Keep the address
   agent: Agent
   superadmin: Superadmin
   edit_user: Edit User

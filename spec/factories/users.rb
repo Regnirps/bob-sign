@@ -8,5 +8,9 @@ FactoryBot.define do
     password { 'strong_password' }
     role { User::ADMIN_ROLE }
     email { Faker::Internet.email }
+
+    trait :member do
+      role { User::MEMBER_ROLE }
+    end
   end
 end

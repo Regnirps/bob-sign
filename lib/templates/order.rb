@@ -25,7 +25,7 @@ module Templates
 
     def last_submission_created_at(current_user)
       Arel::Nodes::Grouping.new(
-        Submission.where(account_id: current_user.account_id, archived_at: nil)
+        Submission.accessible_by(Ability.new(current_user)).where(archived_at: nil)
                   .where(Submission.arel_table[:template_id].eq(Template.arel_table[:id]))
                   .order(id: :desc)
                   .limit(1)

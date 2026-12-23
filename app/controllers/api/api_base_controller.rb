@@ -66,6 +66,14 @@ module Api
       end
     end
 
+    # BOB Pro: a person's own document can come from a template they can no longer read. It keeps the template's name,
+    # but not the folder the template is in now.
+    def without_hidden_folder(json, template)
+      json['template']['folder_name'] = nil if json['template'] && !current_ability.can?(:read, template)
+
+      json
+    end
+
     def paginate(relation, field: :id)
       result = relation.order(field => :desc)
                        .limit([params.fetch(:limit, DEFAULT_LIMIT).to_i, MAX_LIMIT].min)

@@ -38,7 +38,7 @@
             </a>
           </span>
         <% end %>
-        <% if template.archived_at? && can?(:destroy, template) %>
+        <% if template.archived_at? && can?(:archive, template) %>
           <span class="tooltip tooltip-left tooltip-no-touch" data-tip="<%= t('restore') %>">
             <%= button_to template_restore_index_path(template), class: 'btn btn-xs hover:btn-outline bg-base-200 btn-circle' do %>
               <%= svg_icon('rotate', class: 'w-4 h-4 enabled') %>
@@ -52,14 +52,14 @@
             </a>
           </span>
         <% end %>
-        <% if can?(:create, template) %>
+        <% if can?(:clone, template) %>
           <span class="tooltip tooltip-left tooltip-no-touch" data-tip="<%= t('clone') %>">
             <a href="<%= new_template_clone_path(template) %>" data-turbo-frame="modal" data-native-modal="medium" class="btn btn-xs hover:btn-outline bg-base-200 btn-circle">
               <%= svg_icon('copy', class: 'w-4 h-4') %>
             </a>
           </span>
         <% end %>
-        <% if can?(:destroy, template) %>
+        <% if can?(template.archived_at? ? :destroy : :archive, template) %>
           <span class="tooltip tooltip-left tooltip-no-touch" data-tip="<%= template.archived_at? ? t('delete') : t('archive') %>">
             <%= button_to template_path(template), data: template.archived_at? ? { turbo_confirm: t('template_deletion_is_irreversible_and_will_permanently_remove_all_associated_signed_documents_with_it_are_you_sure_') } : {}, params: { permanently: template.archived_at? }.compact_blank, method: :delete, class: 'btn btn-xs hover:btn-outline bg-base-200 btn-circle', aria: { label: template.archived_at? ? t('delete') : t('archive') } do %>
               <%= svg_icon(template.archived_at? ? 'trash' : 'archive', class: 'w-4 h-4 enabled') %>
@@ -70,7 +70,7 @@
       </div>
     </div>
   <% end %>
-  <% if !template.archived_at? && (can?(:create, Submission) || can?(:update, template) || can?(:create, template) || can?(:destroy, template)) %>
+  <% if !template.archived_at? && (can?(:create, Submission) || can?(:update, template) || can?(:clone, template) || can?(:archive, template)) %>
     <native-menu class="<%= 'dropdown dropdown-top dropdown-end has-[:disabled]:dropdown-open md:hidden' unless turbo_native_app? %> absolute bottom-4 right-4">
       <label tabindex="0" aria-label="<%= t('more') %>" class="block cursor-pointer py-2 pl-4 pr-2 -ml-4 -mr-2 -mt-2 -mb-3 text-base-content/70">
         <%= svg_icon('dots', class: 'w-5 h-5') %>
@@ -108,7 +108,7 @@
             </native-menu-action>
           </li>
         <% end %>
-        <% if can?(:create, template) %>
+        <% if can?(:clone, template) %>
           <li>
             <native-menu-action data-icon="copy" data-label="<%= t('clone') %>" class="grid-cols-1 p-0">
               <a href="<%= new_template_clone_path(template) %>" class="flex items-center gap-2 px-4 py-2" data-turbo-frame="modal" data-native-title="<%= t('clone_template') %>" data-native-modal="medium">
@@ -118,7 +118,7 @@
             </native-menu-action>
           </li>
         <% end %>
-        <% if can?(:destroy, template) %>
+        <% if can?(:archive, template) %>
           <li>
             <native-menu-action data-icon="archive" data-label="<%= t('archive') %>" class="grid-cols-1 p-0">
               <button form="<%= form_uuid = SecureRandom.uuid %>" class="flex items-center px-4 py-2">

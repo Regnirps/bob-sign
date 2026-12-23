@@ -58,7 +58,7 @@ class StartFormEmail2faSendController < ApplicationController
 
     return false if email.blank?
 
-    Submitters::StartForm.build_submitters_scope(template, exclude_completed: true).exists?(email:)
+    Submitters::StartForm.lookup_scope(template, exclude_completed: true, current_user:).exists?(email:)
   end
 
   def submitter_params

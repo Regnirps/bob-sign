@@ -1,0 +1,11 @@
+<%= form_for '', url: template_team_sharing_path(template), method: :put, html: { class: 'mt-2 mb-1' }, data: { turbo_frame: :_top, close_on_submit: false } do |f| %>
+  <div class="flex items-center justify-between">
+    <span>
+      <%= t('shared_with_the_team') %>
+      <span class="block text-sm text-base-content/60"><%= t('everyone_can_use_it_and_only_admins_can_change_it') %></span>
+    </span>
+    <submit-form data-on="change" class="flex">
+      <%= f.check_box :shared_with_team, { name: 'shared_with_team', class: 'toggle', checked: template.shared_with_team?, id: 'template_shared_with_team' }, 'true', 'false' %>
+    </submit-form>
+  </div>
+<% end %>

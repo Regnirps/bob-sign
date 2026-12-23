@@ -4,7 +4,7 @@ class SubmissionsUnarchiveController < ApplicationController
   load_and_authorize_resource :submission
 
   def create
-    authorize!(:destroy, @submission)
+    authorize!(:archive, @submission)
 
     @submission.update!(archived_at: nil)
 

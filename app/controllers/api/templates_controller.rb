@@ -2,9 +2,13 @@
 
 module Api
   class TemplatesController < ApiBaseController
+    include ArchiveOrDelete
+
     MAX_FIELDS_SIZE = 5.megabytes
 
-    load_and_authorize_resource :template
+    load_and_authorize_resource :template, except: :destroy
+    load_resource :template, only: :destroy
+    before_action(only: :destroy) { authorize_archive_or_delete!(@template) }
 
     before_action :validate_fields_size, only: :update
 
@@ -21,11 +25,10 @@ module Api
 
       render json: {
         data: templates.map do |t|
-          Templates::SerializeForApi.call(t,
-                                          schema_documents: schema_documents.select { |e| e.record_id == t.id },
-                                          dynamic_documents:,
-                                          preview_image_attachments:,
-                                          expires_at:)
+          serialize_template(t, schema_documents: schema_documents.select { |e| e.record_id == t.id },
+                                dynamic_documents:,
+                                preview_image_attachments:,
+                                expires_at:)
         end,
         pagination: {
           count: templates.size,
@@ -36,7 +39,7 @@ module Api
     end
 
     def show
-      render json: Templates::SerializeForApi.call(@template)
+      render json: serialize_template(@template)
     end
 
     def update
@@ -54,7 +57,7 @@ module Api
 
       archived = params.key?(:archived) ? params[:archived] : params.dig(:template, :archived)
 
-      if archived.in?([true, false]) && current_ability.can?(:destroy, @template)
+      if archived.in?([true, false]) && current_ability.can?(:archive, @template)
         @template.archived_at = archived == true ? Time.current : nil
       end
 
@@ -72,7 +75,7 @@ module Api
     end
 
     def destroy
-      if params[:permanently].in?(['true', true])
+      if permanently?
         @template.destroy!
       else
         @template.update!(archived_at: Time.current)
@@ -84,6 +87,14 @@ module Api
     end
 
     private
+
+    # BOB Pro: only Admins see a template's hidden-copy address.
+    def serialize_template(template, **)
+      json = Templates::SerializeForApi.call(template, **)
+      json['preferences'] = json['preferences'].except(HiddenCopies::TEMPLATE_KEY) unless current_user.active_admin?
+
+      json
+    end
 
     def validate_fields_size
       return if !Docuseal.multitenant? || request.content_length.to_i <= MAX_FIELDS_SIZE

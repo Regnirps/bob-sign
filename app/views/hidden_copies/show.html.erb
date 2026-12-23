@@ -1,0 +1,24 @@
+<div class="flex flex-wrap space-y-4 md:flex-nowrap md:space-y-0">
+  <%= render 'shared/settings_nav' %>
+  <div class="flex-grow max-w-xl mx-auto">
+    <h1 class="text-3xl md:text-4xl font-bold mb-4"><%= t('hidden_copy_addresses') %></h1>
+    <% if @templates.blank? && @account_config.nil? %>
+      <p><%= t('email_gets_no_hidden_copies', email: params[:email]) %></p>
+    <% else %>
+      <p><%= t('email_still_gets_hidden_copies_of_signed_documents_from', email: params[:email]) %></p>
+      <ul class="my-4 list-disc pl-5">
+        <% if @account_config %>
+          <li><%= link_to t('the_account_setting'), settings_notifications_path, class: 'link' %></li>
+        <% end %>
+        <% @templates.each do |template| %>
+          <li><%= link_to template.name, template_path(template), class: 'link' %></li>
+        <% end %>
+      </ul>
+      <div class="space-y-3">
+        <%= button_to t('clear_the_address'), settings_hidden_copies_path, method: :delete, params: { email: params[:email] }, class: 'base-button w-full' %>
+        <%= link_to t('keep_the_address'), settings_users_path, class: 'white-button w-full' %>
+      </div>
+    <% end %>
+  </div>
+  <div class="w-0 lg:w-52"></div>
+</div>

@@ -12,7 +12,7 @@
     </native-action>
   </form-prompt>
 <% end %>
-<% if turbo_native_app? && (can?(:manage, :countless) || current_account.templates.where.not(archived_at: nil).exists?) %>
+<% if turbo_native_app? && (can?(:manage, :countless) || ::Template.accessible_by(current_ability).archived.exists?) %>
   <native-action data-placement="menu" data-icon="archive" data-label="<%= t('archived') %>">
     <a href="<%= templates_archived_index_path %>" data-native-title="<%= t('archived') %>"><%= t('view_archived') %></a>
   </native-action>

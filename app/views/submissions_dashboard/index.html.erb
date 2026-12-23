@@ -33,7 +33,7 @@
   </div>
 </div>
 <% view_archived_html = capture do %>
-  <% if can?(:manage, :countless) || current_account.submissions.archived.exists? || current_account.templates.where(Submission.where(Submission.arel_table[:template_id].eq(::Template.arel_table[:id])).arel.exists).archived.exists? %>
+  <% if can?(:manage, :countless) || Submission.accessible_by(current_ability).archived.exists? || Submission.accessible_by(current_ability).exists?(template_id: current_account.templates.archived.select(:id)) %>
     <div>
       <native-action data-placement="menu" data-icon="archive" data-label="<%= t('archived') %>">
         <a href="<%= submissions_archived_index_path %>" class="link text-sm" data-native-title="<%= t('archived') %>"><%= t('view_archived') %></a>

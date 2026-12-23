@@ -2,6 +2,9 @@
 
 module Submissions
   module AssignDefinedSubmitters
+    # BOB Pro: the template has a "submission requester" party and nobody is recorded as having sent the document.
+    NoRequester = Class.new(StandardError)
+
     module_function
 
     def call(submission)
@@ -23,9 +26,13 @@ module Submissions
         submission.submitters.new(
           account_id: submission.account_id,
           uuid: item['uuid'],
-          email: item['is_requester'] ? submission.template.author.email : item['email']
+          email: item['is_requester'] ? requester_email(submission) : item['email']
         )
       end
+    end
+
+    def requester_email(submission)
+      submission.owner&.email || raise(NoRequester)
     end
 
     def assign_linked_submitters(submission)

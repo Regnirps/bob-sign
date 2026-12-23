@@ -117,12 +117,13 @@ module Submissions
     def filter_by_folder(submissions, filters, current_user)
       return submissions if filters[:folder].blank?
 
-      folders =
-        TemplateFolders.filter_by_full_name(current_user.account.template_folders, filters[:folder])
+      # BOB Pro: only folders this person can see, or a match would confirm a guessed name.
+      visible_folders = TemplateFolder.accessible_by(Ability.new(current_user))
 
-      folders += folders.preload(:subfolders).flat_map(&:subfolders)
+      folder_ids = TemplateFolders.filter_by_full_name(visible_folders, filters[:folder]).ids
+      folder_ids += visible_folders.where(parent_folder_id: folder_ids).ids
 
-      submissions.joins(:template).where(templates: { folder_id: folders.map(&:id) })
+      submissions.joins(:template).where(templates: { folder_id: folder_ids })
     end
 
     def filter_by_completed_at(submissions, filters)

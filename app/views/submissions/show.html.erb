@@ -16,7 +16,7 @@
   <% unless native_tab == 'recipients' %>
     <div class="flex justify-between items-center pr-4 sticky top-0 md:relative z-10 bg-base-100 <%= 'py-1.5' unless turbo_native_app? %>">
       <% unless turbo_native_app? %>
-        <a href="<%= signed_in? && @submission.account_id == current_account&.id && @submission.template ? template_path(@submission.template) : '/' %>" class="flex items-center space-x-3 py-1">
+        <a href="<%= signed_in? && @submission.account_id == current_account&.id && @submission.template && can?(:read, @submission.template) ? template_path(@submission.template) : '/' %>" class="flex items-center space-x-3 py-1">
           <span><%= render 'submissions/logo' %></span>
           <h1 class="text-xl md:text-3xl font-semibold focus:text-clip" style="overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;"><% (@submission.name || @submission.template&.name).to_s.split(/(_)/).each do |item| %><%= item %><wbr><% end %></h1>
         </a>
@@ -28,7 +28,7 @@
         </div>
       <% end %>
       <div class="flex items-center gap-3">
-        <% if signed_in? && can?(:destroy, @submission) && @submission.archived_at? && !@submission.completed_at? %>
+        <% if signed_in? && can?(:archive, @submission) && @submission.archived_at? && !@submission.completed_at? %>
           <native-action data-label="<%= t('unarchive') %>" data-icon="rotate" data-section="archive">
             <%= button_to button_title(title: t('unarchive'), disabled_with: t('unarchive')[0..-2], icon: svg_icon('rotate', class: 'w-6 h-6')), submission_unarchive_index_path(@submission), class: 'btn btn-primary btn-ghost text-base hidden md:flex' %>
           </native-action>
@@ -60,7 +60,7 @@
         <% end %>
         <% if @submission.submitters.to_a.any?(&:completed_at?) %>
           <% show_combined_download = @submission.completed_at? && !is_combined_enabled %>
-          <% show_unarchive = signed_in? && can?(:destroy, @submission) && @submission.archived_at? && @submission.completed_at? %>
+          <% show_unarchive = signed_in? && can?(:archive, @submission) && @submission.archived_at? && @submission.completed_at? %>
           <% show_event_log_download = signed_in? && can?(:manage, :event_log_download) && can?(:read, @submission) %>
           <% show_download_dropdown = show_combined_download || show_event_log_download || show_unarchive %>
           <% if @submission.completed_at? || !is_combined_enabled %>

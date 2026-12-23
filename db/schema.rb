@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_17_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_23_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "btree_gin"
   enable_extension "pg_catalog.plpgsql"
@@ -497,6 +497,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_17_120000) do
     t.text "preferences", null: false
     t.text "schema", null: false
     t.boolean "shared_link", default: false, null: false
+    t.boolean "shared_with_team", default: false, null: false
     t.string "slug", null: false
     t.text "source", null: false
     t.text "submitters", null: false

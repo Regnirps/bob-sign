@@ -25,7 +25,7 @@ module Api
                 {
                   event_type: 'form.completed',
                   timestamp: s.completed_at,
-                  data: Submitters::SerializeForWebhook.call(s, expires_at:)
+                  data: without_hidden_folder(Submitters::SerializeForWebhook.call(s, expires_at:), s.template)
                 }
               end,
         pagination: {

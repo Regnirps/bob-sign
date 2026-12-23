@@ -8,6 +8,7 @@ class ApplicationController < ActionController::Base
 
   check_authorization unless: :devise_controller?
 
+  before_action :end_test_mode, if: :test_mode_over?
   around_action :with_locale
   before_action :sign_in_for_demo, if: -> { Docuseal.demo? }
   before_action :maybe_redirect_to_setup, unless: :signed_in?
@@ -43,7 +44,11 @@ class ApplicationController < ActionController::Base
     rescue_from CanCan::AccessDenied do |e|
       Rollbar.warning(e) if defined?(Rollbar)
 
-      redirect_to root_path, alert: e.message
+      if background_change?
+        render json: { error: e.message }, status: :forbidden
+      else
+        redirect_to signed_in_home_path, alert: e.message
+      end
     end
   end
 
@@ -129,7 +134,30 @@ class ApplicationController < ActionController::Base
     account = Account.create!(name: "Demo #{SecureRandom.hex(3)}")
 
     sign_in(account.users.create!(first_name: 'Demo', last_name: 'User',
-                                  email: "#{SecureRandom.hex}@docuseal.com", password: SecureRandom.hex))
+                                  email: "#{SecureRandom.hex}@docuseal.com", password: SecureRandom.hex,
+                                  role: User::ADMIN_ROLE))
+  end
+
+  # BOB Pro: only an active Admin of the live account can be in its test mode. A role change, an archive or a move
+  # ends it on the next request.
+  def test_mode_over?
+    return false if session[:impersonated_user_id].blank?
+
+    !true_user&.active_admin? || !true_user.account.testing_accounts.exists?(id: current_user.account_id)
+  end
+
+  def end_test_mode
+    stop_impersonating_user
+  end
+
+  # A page that saves in the background (the template builder) follows a redirect and takes its 200 as saved.
+  def background_change?
+    !request.get? && !page_request? && !request.format&.turbo_stream?
+  end
+
+  # The dashboard is closed to a role the app does not know, so a redirect there would never end.
+  def signed_in_home_path
+    !signed_in? || can?(:read, Template) ? root_path : settings_profile_index_path
   end
 
   def current_account

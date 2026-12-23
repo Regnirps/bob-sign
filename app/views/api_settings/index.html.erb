@@ -1,3 +1,4 @@
+<% example_template = ::Template.accessible_by(current_ability).order(:id).last %>
 <% content_for(:native_title, 'API') if turbo_native_app? %>
 <div class="flex flex-wrap space-y-4 md:flex-nowrap md:space-y-0 md:space-x-10">
   <%= render 'shared/settings_nav' %>
@@ -49,11 +50,11 @@
             <% text = capture do %>curl --location '<%= api_submissions_url %>' \
        --header 'X-Auth-Token: API_TOKEN' \
        --data-raw '{
-         "template_id": <%= current_account.templates.last&.id || 1 %>,
+         "template_id": <%= example_template&.id || 1 %>,
          "submitters": [
            {
              "name": "John Doe",
-             "role": "<%= current_account.templates.last ? current_account.templates.last.submitters.first['name'] : 'First Party' %>",
+             "role": "<%= example_template ? example_template.submitters.first['name'] : 'First Party' %>",
              "email": "<%= current_user.email.sub('@', '+test@') %>",
              "values": {
                "Form Text Field Name": "Default Value"
@@ -85,7 +86,7 @@
             <% text = capture do %>curl --location '<%= api_submissions_emails_url %>' \
        --header 'X-Auth-Token: API_TOKEN' \
        --data-raw '{
-           "template_id": <%= current_account.templates.last&.id || 1 %>,
+           "template_id": <%= example_template&.id || 1 %>,
            "emails":  "<%= current_user.email.sub('@', '+test@') %>, <%= current_user.email.sub('@', '+test2@') %>"
        }'<% end.to_str %>
             <span class="top-0 right-0 absolute">
@@ -108,7 +109,7 @@
         </div>
         <div class="collapse-content" style="display: inherit">
           <div class="mockup-code overflow-hidden">
-            <% text = capture do %>curl '<%= api_template_url(current_account.templates&.last || 1) %>' \
+            <% text = capture do %>curl '<%= api_template_url(example_template || 1) %>' \
        --header 'X-Auth-Token: API_TOKEN'<% end.to_str %>
             <span class="top-0 right-0 absolute">
               <%= render 'shared/clipboard_copy', icon: 'copy', text:, class: 'btn btn-ghost text-white', icon_class: 'w-6 h-6 text-white', copy_title: t('copy'), copied_title: t('copied') %>

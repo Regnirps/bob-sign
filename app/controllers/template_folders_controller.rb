@@ -94,7 +94,7 @@ class TemplateFoldersController < ApplicationController
     related_submissions =
       Submission.accessible_by(current_ability)
                 .where(archived_at: nil)
-                .where(template_id: current_account.templates.active
+                .where(template_id: Template.accessible_by(current_ability).active
                                                    .where(folder: [template_folder, *template_folder.subfolders])
                                                    .select(:id))
                 .preload(:template_accesses, :created_by_user,

@@ -1,21 +1,4 @@
 <div class="form-control">
   <%= f.label :role, class: 'label' %>
-  <%= f.select :role, nil, {}, class: 'base-select' do %>
-    <option value="admin"><%= t('admin') %></option>
-    <option value="editor" disabled><%= t('editor') %></option>
-    <option value="viewer" disabled><%= t('viewer') %></option>
-  <% end %>
-  <% if Docuseal.multitenant? %>
-    <label class="label">
-      <span class="label-text-alt">
-        <%= t('click_here_to_learn_more_about_user_roles_and_permissions_html') %>
-      </span>
-    </label>
-  <% end %>
-  <% unless turbo_native_app? %>
-    <p class="text-sm mt-3 px-4 py-2 bg-base-300 rounded-full block">
-      <%= svg_icon('info_circle', class: 'w-4 h-4 inline align-text-bottom') %>
-      <%= t('editor') %>, <%= t('viewer') %>: <%= t('not_available') %>
-    </p>
-  <% end %>
+  <%= f.select :role, [[t('member'), User::MEMBER_ROLE], [t('admin'), User::ADMIN_ROLE]], {}, class: 'base-select' %>
 </div>

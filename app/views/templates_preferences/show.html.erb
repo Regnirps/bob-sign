@@ -20,26 +20,31 @@
   <% end %>
   <div id="general" class="px-5 mb-4" style="<%= 'padding-inline: 18px' if turbo_native_app? %>">
     <%= render 'access' %>
-    <%= form_for @template, url: template_preferences_path(@template), method: :post, html: { autocomplete: 'off', class: 'mt-2' }, data: { close_on_submit: false } do |f| %>
-      <toggle-on-submit data-element-id="bcc_saved_alert"></toggle-on-submit>
-      <%= f.fields_for :preferences, Struct.new(:bcc_completed).new(@template.preferences['bcc_completed']) do |ff| %>
-        <div class="form-control">
-          <%= ff.label :bcc_completed, class: 'label' do %>
-            <span class="flex items-center space-x-1 justify-between w-full">
-              <span>
-                <%= t('completed_documents_notification_bcc_address') %>
+    <% if can?(:share_with_team, @template) %>
+      <%= render 'templates_team_sharing/form', template: @template %>
+    <% end %>
+    <% if can?(:set_hidden_copy, @template) %>
+      <%= form_for @template, url: template_preferences_path(@template), method: :post, html: { autocomplete: 'off', class: 'mt-2' }, data: { close_on_submit: false } do |f| %>
+        <toggle-on-submit data-element-id="bcc_saved_alert"></toggle-on-submit>
+        <%= f.fields_for :preferences, Struct.new(:bcc_completed).new(@template.preferences['bcc_completed']) do |ff| %>
+          <div class="form-control">
+            <%= ff.label :bcc_completed, class: 'label' do %>
+              <span class="flex items-center space-x-1 justify-between w-full">
+                <span>
+                  <%= t('completed_documents_notification_bcc_address') %>
+                </span>
               </span>
-            </span>
-          <% end %>
-          <%= tag.input type: 'email', multiple: true, name: 'template[preferences][bcc_completed]', autocomplete: 'off', class: 'base-input', value: ff.object.bcc_completed, id: ff.field_id(:bcc_completed) %>
+            <% end %>
+            <%= tag.input type: 'email', multiple: true, name: 'template[preferences][bcc_completed]', autocomplete: 'off', class: 'base-input', value: ff.object.bcc_completed, id: ff.field_id(:bcc_completed) %>
+          </div>
+        <% end %>
+        <div class="form-control pt-3">
+          <%= f.button button_title(title: t('save'), disabled_with: t('updating')), class: 'base-button' %>
+          <div class="flex justify-center">
+            <span id="bcc_saved_alert" class="text-sm invisible font-normal mt-0.5"><%= t('changes_have_been_saved') %></span>
+          </div>
         </div>
       <% end %>
-      <div class="form-control pt-3">
-        <%= f.button button_title(title: t('save'), disabled_with: t('updating')), class: 'base-button' %>
-        <div class="flex justify-center">
-          <span id="bcc_saved_alert" class="text-sm invisible font-normal mt-0.5"><%= t('changes_have_been_saved') %></span>
-        </div>
-      </div>
     <% end %>
     <%= form_for @template, url: template_preferences_path(@template), method: :post, html: { autocomplete: 'off', class: 'mb-5' }, data: { close_on_submit: false } do |f| %>
       <%= f.fields_for :preferences, Struct.new(:default_expire_at_duration, :default_expire_at).new(@template.preferences['default_expire_at_duration'], @template.preferences['default_expire_at'] ? Time.zone.parse(@template.preferences['default_expire_at']).in_time_zone(current_account.timezone) : nil) do |ff| %>

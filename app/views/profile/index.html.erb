@@ -18,7 +18,7 @@
       </div>
       <div class="form-control">
         <%= f.label :email, t('email'), class: 'label' %>
-        <%= f.email_field :email, autocomplete: 'off', class: 'base-input' %>
+        <%= f.email_field :email, autocomplete: 'off', class: 'base-input', disabled: !current_user.active_admin? %>
         <% if current_user.try(:pending_reconfirmation?) %>
           <label class="label">
             <span class="label-text-alt"><%= t('email_address_is_awaiting_confirmation_follow_the_link_in_the_email_to_confirm', email: f.object.unconfirmed_email) %></span>

@@ -15,8 +15,9 @@ class SubmittersResubmitController < ApplicationController
                                                                                   :name,
                                                                                   :template_id,
                                                                                   :template_schema,
-                                                                                  :template_submitters,
-                                                                                  :preferences))
+                                                                                  :template_submitters),
+                                                    preferences: @submitter.submission.preferences
+                                                                           .except(HiddenCopies::TEMPLATE_KEY))
 
     @submitter.submission.submitters.each do |submitter|
       new_submitter = submission.submitters.new(submitter.slice(:uuid, :email, :phone, :name,

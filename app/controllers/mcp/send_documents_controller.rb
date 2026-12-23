@@ -73,7 +73,8 @@ module Mcp
 
       return render_tool_error('Template has been archived') if @template.archived_at?
 
-      authorize!(:create, Submission.new(template: @template, account_id: current_user.account_id))
+      authorize!(:create, Submission.new(template: @template, account_id: current_user.account_id,
+                                         created_by_user: current_user))
 
       return render_tool_error('Template has no fields') if @template.fields.blank?
 

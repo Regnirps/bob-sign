@@ -24,7 +24,7 @@ class StartFormResubmitController < ApplicationController
       Submitters::StartForm.assign_submission_attributes(
         @submitter, @template,
         ip: request.remote_ip, user_agent: request.user_agent, resubmit_submitter: @resubmit_submitter,
-        source: @resubmit_submitter.submission.source_self? ? :self : :link
+        **Submitters::StartForm.resubmit_submission_attrs(@resubmit_submitter.submission)
       )
 
       Submissions::AssignDefinedSubmitters.call(@submitter.submission)
@@ -43,12 +43,18 @@ class StartFormResubmitController < ApplicationController
     else
       render 'start_form/show', status: :unprocessable_content
     end
+  rescue Submissions::AssignDefinedSubmitters::NoRequester
+    @error_message = I18n.t('this_document_cannot_be_resubmitted_because_it_has_no_recorded_sender')
+
+    render 'start_form/show', status: :unprocessable_content
   end
 
   private
 
   def find_or_initialize_submitter(template, resubmit_submitter)
-    Submitters::StartForm.build_submitters_scope(template, exclude_completed: true)
+    submission_attrs = Submitters::StartForm.resubmit_submission_attrs(resubmit_submitter.submission)
+
+    Submitters::StartForm.build_submitters_scope(template, exclude_completed: true, **submission_attrs)
                          .find_by(slug: cookies.encrypted[:start_form_slug],
                                   email: resubmit_submitter.email) || Submitter.new
   end
