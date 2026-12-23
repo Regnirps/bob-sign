@@ -1,6 +1,11 @@
 # frozen_string_literal: true
 
 class MfaSetupController < ApplicationController
+  skip_before_action :redirect_to_mfa_setup
+
+  # The code is for the person who signed in, not for a testing user they are viewing as.
+  before_action :stop_impersonating_user, if: :mfa_setup_required?
+
   before_action do
     authorize!(:update, current_user)
   end

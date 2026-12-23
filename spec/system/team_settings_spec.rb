@@ -40,7 +40,7 @@ RSpec.describe 'Team Settings' do
         fill_in 'First name', with: 'Joseph'
         fill_in 'Last name', with: 'Smith'
         fill_in 'Email', with: 'joseph.smith@example.com'
-        fill_in 'Password', with: 'password'
+        fill_in 'Password', with: 'strong_password'
 
         expect do
           click_button 'Submit'
@@ -62,7 +62,7 @@ RSpec.describe 'Team Settings' do
         fill_in 'First name', with: 'Michael'
         fill_in 'Last name', with: 'Jordan'
         fill_in 'Email', with: users.first.email
-        fill_in 'Password', with: 'password'
+        fill_in 'Password', with: 'strong_password'
 
         expect do
           click_button 'Submit'
@@ -82,7 +82,7 @@ RSpec.describe 'Team Settings' do
         fill_in 'First name', with: 'Michael'
         fill_in 'Last name', with: 'Jordan'
         fill_in 'Email', with: user.email
-        fill_in 'Password', with: 'password'
+        fill_in 'Password', with: 'strong_password'
 
         expect do
           click_button 'Submit'
@@ -99,7 +99,7 @@ RSpec.describe 'Team Settings' do
         fill_in 'First name', with: 'Joseph'
         fill_in 'Last name', with: 'Smith'
         fill_in 'Email', with: 'joseph.smith@gmail'
-        fill_in 'Password', with: 'password'
+        fill_in 'Password', with: 'strong_password'
 
         expect do
           click_button 'Submit'

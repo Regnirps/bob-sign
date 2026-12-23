@@ -190,8 +190,8 @@ Devise.setup do |config|
   # config.confirmation_keys = [:email]
 
   # ==> Configuration for :rememberable
-  # The time the user will be remembered without asking for credentials again.
-  config.remember_for = ENV.fetch('SESSION_REMEMBER_DAYS', '730').to_i.days
+  # The time the user will be remembered without asking for credentials again is
+  # SignInSession.max_age (lib/sign_in_session.rb), which reads SESSION_REMEMBER_DAYS.
 
   # Invalidates all the remember me tokens when the user signs out.
   config.expire_all_remember_me_on_sign_out = true
@@ -201,11 +201,13 @@ Devise.setup do |config|
 
   # Options to be passed to the created cookie. For instance, you can set
   # secure: true in order to force SSL only cookies.
-  # config.rememberable_options = {}
+  # The name is BOB Pro's own (SEC-4): cookies under Devise's default name moved their start on
+  # every return, so they are no longer read.
+  config.rememberable_options = { key: 'bob_remember_user_token' }
 
   # ==> Configuration for :validatable
   # Range for password length.
-  config.password_length = 6..128
+  config.password_length = 12..128
 
   # Email regex used to validate email formats. It simply asserts that
   # one (and only one) @ exists in the given string. This is mainly

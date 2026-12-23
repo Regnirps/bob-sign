@@ -7,7 +7,7 @@ RSpec.describe 'App Setup' do
       last_name: 'Doe',
       email: 'john.doe@example.com',
       company_name: 'Example Company',
-      password: 'password',
+      password: 'strong_password',
       app_url: 'https://example.com'
     }
   end
@@ -62,13 +62,13 @@ RSpec.describe 'App Setup' do
     end
 
     it 'does not setup the app if the password is too short' do
-      fill_setup_form(form_data.merge(password: 'pass'))
+      fill_setup_form(form_data.merge(password: 'eleven_char'))
 
       expect do
         click_button 'Submit'
       end.not_to(change(User, :count))
 
-      expect(page).to have_content('Password is too short (minimum is 6 characters)')
+      expect(page).to have_content('Password is too short (minimum is 12 characters)')
     end
   end
 

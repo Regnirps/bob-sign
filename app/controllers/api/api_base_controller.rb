@@ -86,12 +86,20 @@ module Api
     end
 
     def current_user
-      super || @current_user ||=
-                 if request.headers['X-Auth-Token'].present?
-                   sha256 = Digest::SHA256.hexdigest(request.headers['X-Auth-Token'])
+      @current_user ||= user_from_session || user_from_auth_token
+    end
 
-                   User.joins(:access_token).active.find_by(access_token: { sha256: })
-                 end
+    # A browser sign-in that still has to set up 2FA gives no access here.
+    def user_from_session
+      SignInSession.active_user(warden.authenticate(scope: :user))
+    end
+
+    def user_from_auth_token
+      return if request.headers['X-Auth-Token'].blank?
+
+      sha256 = Digest::SHA256.hexdigest(request.headers['X-Auth-Token'])
+
+      User.joins(:access_token).active.find_by(access_token: { sha256: })
     end
 
     def current_account

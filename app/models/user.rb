@@ -74,6 +74,8 @@ class User < ApplicationRecord
 
   devise :two_factor_authenticatable, :recoverable, :rememberable, :validatable, :trackable, :lockable
 
+  include SignInSession
+
   attribute :role, :string, default: ADMIN_ROLE
   attribute :uuid, :string, default: -> { SecureRandom.uuid }
 
@@ -93,6 +95,11 @@ class User < ApplicationRecord
 
   def remember_me
     true
+  end
+
+  # True when this person's own account forces 2FA and they have not set up a code.
+  def mfa_setup_required?
+    !otp_required_for_login && AccountConfig.exists?(account_id:, key: AccountConfig::FORCE_MFA, value: true)
   end
 
   def sidekiq?
