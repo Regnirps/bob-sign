@@ -25,6 +25,17 @@ describe 'Sign-in session' do
     (cookies.to_hash.keys - [remember_cookie]).each { |name| cookies.delete(name) }
   end
 
+  # Sends the cookies a browser had earlier, also the ones a response has cleared since.
+  def restore_cookies(saved)
+    saved.each { |name, value| cookies[name] = value }
+  end
+
+  def signed_cookie(name, value)
+    jar = ActionDispatch::TestRequest.create.cookie_jar
+    jar.signed[name] = value
+    jar[name]
+  end
+
   def expect_signed_in
     get settings_profile_index_path
 
@@ -178,6 +189,58 @@ describe 'Sign-in session' do
     end
   end
 
+  describe "uploading to a signer's form that asks for an emailed code" do
+    let(:template) do
+      create(:template, account:, author: user, preferences: { 'shared_link_2fa' => true })
+    end
+    let(:submission) { create(:submission, template:, created_by_user: user, source: 'link') }
+    let(:submitter) { create(:submitter, submission:, email: user.email, uuid: template.submitters.first['uuid']) }
+
+    def upload
+      post submit_form_upload_index_path(submitter.slug),
+           params: { file: Rack::Test::UploadedFile.new(Rails.root.join('spec/fixtures/sample-image.png'),
+                                                        'image/png') }
+    end
+
+    def expect_upload_refused
+      expect { upload }.not_to(change { submitter.attachments_attachments.count })
+
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.parsed_body['error']).to eq(I18n.t('verification_required_refresh_the_page_and_pass_2fa'))
+    end
+
+    def expect_upload_accepted
+      expect { upload }.to change { submitter.attachments_attachments.count }.by(1)
+
+      expect(response).to have_http_status(:ok)
+    end
+
+    it 'refuses the signer who is signed in but still has to set up 2FA' do
+      force_2fa
+      sign_in_with_password
+
+      expect_upload_refused
+    end
+
+    it 'accepts the signer who is signed in with nothing missing' do
+      force_2fa
+      add_code
+      sign_in_with_password(code: user.current_otp)
+
+      expect_upload_accepted
+    end
+
+    it 'refuses a signed-out signer until the emailed code is entered' do
+      expect_upload_refused
+
+      code = OtpChallenges.generate([submitter.email.downcase.squish, submitter.slug].join(':'),
+                                    purpose: 'form_email_2fa')
+      post submit_form_email_2fa_path, params: { submitter_slug: submitter.slug, one_time_code: code }
+
+      expect_upload_accepted
+    end
+  end
+
   describe 'when nothing is missing' do
     it 'changes nothing with Force 2FA off' do
       template = create(:template, account:, author: user)
@@ -228,6 +291,18 @@ describe 'Sign-in session' do
     it 'does not exist for an admin who still has to set up 2FA' do
       force_2fa
       sign_in_with_password
+
+      expect { get '/jobs' }.to raise_error(ActionController::RoutingError)
+      expect(Sidekiq::Web).not_to have_received(:call)
+    end
+
+    it 'does not exist for an admin whose sign-in has ended' do
+      start = Time.current
+      sign_in_with_password
+      saved = cookies.to_hash
+
+      travel_to(start + 14.days + 1.minute)
+      restore_cookies(saved)
 
       expect { get '/jobs' }.to raise_error(ActionController::RoutingError)
       expect(Sidekiq::Web).not_to have_received(:call)
@@ -316,6 +391,80 @@ describe 'Sign-in session' do
       expect_signed_out
     end
 
+    it 'starts a new 14 days when an invitation is accepted' do
+      travel_to(start + 5.days)
+      token = user.send(:set_reset_password_token)
+
+      put invitation_path, params: { user: { reset_password_token: token, password: 'another_password',
+                                             password_confirmation: 'another_password' } }
+
+      travel_to(start + 19.days - 1.minute)
+      expect_signed_in
+
+      travel_to(start + 19.days + 1.minute)
+      expect_signed_out
+    end
+
+    it 'keeps the start when the user finishes 2FA setup' do
+      force_2fa
+      sign_in_with_password
+
+      travel_to(start + 10.days)
+      get mfa_setup_path
+      post mfa_setup_path, params: { otp_attempt: user.reload.current_otp }
+      expect_signed_in
+
+      travel_to(start + 14.days + 1.minute)
+      expect_signed_out
+    end
+
+    it 'ends in one browser without ending it in another' do
+      sign_in_with_password
+
+      travel_to(start + 10.days)
+      other_browser = open_session
+      other_browser.sign_in_with_password
+
+      travel_to(start + 14.days + 1.minute)
+      expect_signed_out
+      other_browser.expect_signed_in
+      other_browser.close_browser
+      other_browser.expect_signed_in
+
+      travel_to(start + 24.days + 1.minute)
+      other_browser.expect_signed_out
+    end
+
+    it 'counts as not signed in once it has ended' do
+      template = create(:template, account:, author: user)
+      submission = create(:submission, :with_submitters, template:, created_by_user: user)
+      blob = template.documents_attachments.first.blob
+
+      sign_in_with_password
+      saved = cookies.to_hash
+
+      travel_to(start + 14.days + 1.minute)
+
+      restore_cookies(saved)
+      get submit_form_path(submission.submitters.first.slug)
+      expect(response).to have_http_status(:ok)
+
+      restore_cookies(saved)
+      head ActiveStorage::Blob.proxy_path(blob, expires_at: 1.hour.from_now)
+      expect(response).to have_http_status(:ok)
+
+      restore_cookies(saved)
+      head ActiveStorage::Blob.proxy_path(blob)
+      expect(response).to have_http_status(:forbidden)
+
+      restore_cookies(saved)
+      get '/api/templates'
+      expect(response).to have_http_status(:unauthorized)
+
+      restore_cookies(saved)
+      expect_signed_out
+    end
+
     it 'gives the sign-in from the first setup the same 14 days' do
       post setup_index_path, params: {
         account: { name: 'Example', timezone: 'UTC', locale: 'en-US' },
@@ -346,14 +495,19 @@ describe 'Sign-in session' do
       expect_signed_in
     end
 
-    it 'does not read a remember cookie under the old name' do
+    it 'refuses a remember cookie from before the change, however recent' do
       sign_in_with_password
-      value = cookies[remember_cookie]
-      close_browser
-      cookies.delete(remember_cookie)
-      cookies['remember_user_token'] = value
+      cookies.to_hash.each_key { |name| cookies.delete(name) }
 
+      travel_to(start + 1.hour)
+      value = [user.to_key, user.reload.rememberable_value, 1.minute.ago.to_f.to_s]
+
+      cookies['remember_user_token'] = signed_cookie('remember_user_token', value)
       expect_signed_out
+
+      # The same value is good under the new name, so the old name is what is refused.
+      cookies[remember_cookie] = signed_cookie(remember_cookie, value)
+      expect_signed_in
     end
 
     it 'lets SESSION_REMEMBER_DAYS shorten the period' do

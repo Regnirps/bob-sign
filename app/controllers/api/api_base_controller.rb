@@ -91,9 +91,7 @@ module Api
 
     # A browser sign-in that still has to set up 2FA gives no access here.
     def user_from_session
-      user = warden.authenticate(scope: :user)
-
-      user if SignInSession.state(user) == SignInSession::ACTIVE
+      SignInSession.active_user(warden.authenticate(scope: :user))
     end
 
     def user_from_auth_token

@@ -55,7 +55,9 @@ class SubmitFormUploadController < ActionController::API
       return render json: { error: I18n.t('form_has_been_archived') }, status: :unprocessable_content
     end
 
-    return if Submitters::AuthorizedForForm.call(@submitter, current_user, request)
+    signed_in_user = SignInSession.active_user(current_user)
+
+    return if Submitters::AuthorizedForForm.call(@submitter, signed_in_user, request)
 
     render json: { error: I18n.t('verification_required_refresh_the_page_and_pass_2fa') },
            status: :unprocessable_content

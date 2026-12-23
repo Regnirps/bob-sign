@@ -27,6 +27,11 @@ module SignInSession
     user.mfa_setup_required? ? SETUP_REQUIRED : ACTIVE
   end
 
+  # For code that serves signed-out people too: the user when the sign-in is ACTIVE, else nil.
+  def self.active_user(user)
+    user if state(user) == ACTIVE
+  end
+
   # SESSION_REMEMBER_DAYS can only shorten the period; anything but 1 to 14 means 14.
   def self.max_age
     days = ENV['SESSION_REMEMBER_DAYS'].to_i
