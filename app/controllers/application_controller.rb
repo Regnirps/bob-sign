@@ -148,12 +148,19 @@ class ApplicationController < ActionController::Base
     SignInSession.state(true_user) == SignInSession::SETUP_REQUIRED
   end
 
+  # Only a page can be sent to the setup page. fetch follows a redirect and sees the setup page's 200, which the
+  # signing form takes as saved, so a background request gets an error in the shape that form shows.
   def redirect_to_mfa_setup
     message = I18n.t('setup_2fa_to_continue')
 
-    return render json: { error: message }, status: :forbidden if request.format&.json?
+    return redirect_to mfa_setup_path, notice: message, status: :see_other if page_request?
 
-    redirect_to mfa_setup_path, notice: message, status: :see_other
+    render json: { error: message }, status: :unprocessable_content
+  end
+
+  # Browsers and Turbo (links, forms, frames) name text/html in Accept; fetch sends */* unless told otherwise.
+  def page_request?
+    request.headers['Accept'].to_s.downcase.include?('text/html') && !request.format&.json?
   end
 
   def button_title(title: I18n.t('submit'), disabled_with: I18n.t('submitting'), title_class: '', icon: nil,
