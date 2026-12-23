@@ -17,7 +17,8 @@ describe 'Sign-in session' do
   def sign_in_with_password(email: user.email, with: password, code: nil)
     post user_session_path, params: { user: { email:, password: with, otp_attempt: code }.compact }
 
-    expect(response).to redirect_to(root_path)
+    # A refused sign-in shows the form again (422); an accepted one goes to the page asked for before.
+    expect(response).to have_http_status(:see_other)
   end
 
   def close_browser
