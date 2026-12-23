@@ -17,7 +17,7 @@ class SetupController < ApplicationController
   def create
     @account = Account.new(account_params)
     @account.timezone = Accounts.normalize_timezone(@account.timezone)
-    @user = @account.users.new(user_params)
+    @user = @account.users.new(user_params.merge(role: User::ADMIN_ROLE))
     @encrypted_config = EncryptedConfig.new(encrypted_config_params)
 
     unless URI.parse(encrypted_config_params[:value].to_s).class.in?([URI::HTTP, URI::HTTPS])

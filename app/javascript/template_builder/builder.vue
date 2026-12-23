@@ -1678,10 +1678,8 @@ export default {
 
     window.addEventListener('dragleave', this.onWindowDragLeave)
 
-    if (!this.autosave) {
-      window.addEventListener('beforeunload', this.onBeforeUnload)
-      document.addEventListener('turbo:before-visit', this.onBeforeVisit)
-    }
+    window.addEventListener('beforeunload', this.onBeforeUnload)
+    document.addEventListener('turbo:before-visit', this.onBeforeVisit)
 
     this.$nextTick(() => {
       if (document.location.search?.includes('stripe_connect_success')) {
@@ -1707,10 +1705,8 @@ export default {
     this.resizeObserver.disconnect()
     window.removeEventListener('dragleave', this.onWindowDragLeave)
 
-    if (!this.autosave) {
-      window.removeEventListener('beforeunload', this.onBeforeUnload)
-      document.removeEventListener('turbo:before-visit', this.onBeforeVisit)
-    }
+    window.removeEventListener('beforeunload', this.onBeforeUnload)
+    document.removeEventListener('turbo:before-visit', this.onBeforeVisit)
   },
   beforeUpdate () {
     this.documentRefs = []
@@ -2279,7 +2275,9 @@ export default {
 
         this.rebuildVariablesSchema({ disable: false })
 
-        Promise.all([this.save({ force: true }), ...dynamicDocumentRefs.map((ref) => ref.saveBody())]).then(() => {
+        Promise.all([this.save({ force: true }), ...dynamicDocumentRefs.map((ref) => ref.saveBody())]).then(([saved]) => {
+          if (saved === false) return
+
           window.Turbo.visit(`/templates/${this.template.id}/form`)
         })
       }
@@ -3897,7 +3895,9 @@ export default {
 
         const dynamicDocumentSaves = dynamicDocumentRefs.map((ref) => ref.saveBody())
 
-        Promise.all([this.save({ force: true }), ...dynamicDocumentSaves]).then(() => {
+        Promise.all([this.save({ force: true }), ...dynamicDocumentSaves]).then(([saved]) => {
+          if (saved === false) return
+
           if (this.withRevisions) {
             this.captureRevision()
           }
@@ -4177,7 +4177,15 @@ export default {
           }
         }),
         headers: { 'Content-Type': 'application/json' }
-      }).then(() => {
+      }).then((response) => {
+        if (!response.ok) {
+          this.hasUnsavedChanges = true
+
+          alert(this.t('changes_were_not_saved'))
+
+          return false
+        }
+
         this.hasUnsavedChanges = false
 
         if (this.onSave) {

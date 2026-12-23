@@ -50,6 +50,7 @@ module Templates
   def shared(current_user)
     account = current_user.account
 
+    return Template.none unless current_user.active_admin?
     return Template.none if Docuseal.multitenant? ? !account.testing? : !account.linked_account_account
 
     shared_account_ids = [current_user.account_id]
@@ -148,6 +149,7 @@ module Templates
 
   def serialize_for_builder(template)
     data = template.as_json(only: TEMPLATE_BUILDER_FIELDS)
+    data['preferences'] = data['preferences'].except(HiddenCopies::TEMPLATE_KEY)
 
     data['documents'] = template.schema_documents.preload(:blob, { preview_images_attachments: :blob }).as_json(
       only: %i[id uuid],

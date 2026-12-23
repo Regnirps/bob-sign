@@ -25,9 +25,9 @@ class SubmitFormDeclineController < ApplicationController
       SubmissionEvents.create_with_tracking_data(@submitter, 'decline_form', request, { reason: params[:reason] })
     end
 
-    user = @submitter.submission.created_by_user || @submitter.template.author
+    user = @submitter.submission.owner
 
-    if Users.send_emails?(user) &&
+    if user && Users.send_emails?(user) &&
        user.user_configs.find_by(key: UserConfig::RECEIVE_DECLINED_EMAIL)&.value != false
       SubmitterMailer.declined_email(@submitter, user).deliver_later!
     end

@@ -11,6 +11,7 @@
 #  preferences      :text             not null
 #  schema           :text             not null
 #  shared_link      :boolean          default(FALSE), not null
+#  shared_with_team :boolean          default(FALSE), not null
 #  slug             :string           not null
 #  source           :text             not null
 #  submitters       :text             not null
@@ -81,7 +82,9 @@ class Template < ApplicationRecord
   scope :active, -> { where(archived_at: nil) }
   scope :archived, -> { where.not(archived_at: nil) }
 
-  scope :select_for_list, -> { select(:id, :name, :author_id, :account_id, :created_at, :archived_at, :folder_id) }
+  scope :select_for_list, lambda {
+    select(:id, :name, :author_id, :account_id, :created_at, :archived_at, :folder_id, :shared_with_team)
+  }
 
   def application_key
     external_id

@@ -214,8 +214,8 @@ class SubmitterMailer < ApplicationMailer
     reply_to ||= submitter.template&.preferences&.dig('documents_copy_email_reply_to').presence if documents_copy_email
     reply_to ||= email_config.value['reply_to'].presence if email_config
 
-    if reply_to.blank? && (submitter.submission.created_by_user || submitter.template.author)&.email != submitter.email
-      reply_to = (submitter.submission.created_by_user || submitter.template.author)&.friendly_name&.sub(/\+\w+@/, '@')
+    if reply_to.blank? && submitter.submission.owner&.email != submitter.email
+      reply_to = submitter.submission.owner&.friendly_name&.sub(/\+\w+@/, '@')
     end
 
     return nil if reply_to.to_s.match?(NO_REPLY_REGEXP)
@@ -313,12 +313,22 @@ class SubmitterMailer < ApplicationMailer
 
       from_email
     else
-      user = submitter.submission.created_by_user || submitter.submission.template.author
+      user = submitter.submission.owner
+
+      return account_from_address(submitter.submission.account) unless user
 
       put_metadata('from_user_id' => user.id)
 
       user.friendly_name
     end
+  end
+
+  # BOB Pro: a document nobody is recorded as having sent goes out under the account's name.
+  def account_from_address(account)
+    address = Mail::Address.new(default_params[:from])
+    address.display_name = account.name
+
+    address.format
   end
 
   def fetch_config_email_body(email_config, _submitter = nil)

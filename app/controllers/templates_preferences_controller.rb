@@ -15,11 +15,14 @@ class TemplatesPreferencesController < ApplicationController
   }.freeze
 
   def show
+    authorize!(:update, @template)
+
     render :show, layout: 'plain'
   end
 
   def create
     authorize!(:update, @template)
+    authorize!(:set_hidden_copy, @template) if template_params[:preferences].key?(HiddenCopies::TEMPLATE_KEY)
 
     @template.preferences = @template.preferences.merge(template_params[:preferences])
     @template.preferences = @template.preferences.reject { |_, v| (v.is_a?(String) || v.is_a?(Hash)) && v.blank? }

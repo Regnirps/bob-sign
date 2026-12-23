@@ -1,7 +1,11 @@
 # frozen_string_literal: true
 
 class TemplatesController < ApplicationController
-  load_and_authorize_resource :template
+  include ArchiveOrDelete
+
+  load_and_authorize_resource :template, except: :destroy
+  load_resource :template, only: :destroy
+  before_action(only: :destroy) { authorize_archive_or_delete!(@template) }
 
   def show
     submissions = @template.submissions.accessible_by(current_ability)
@@ -71,7 +75,7 @@ class TemplatesController < ApplicationController
 
   def destroy
     notice =
-      if params[:permanently].in?(['true', true])
+      if permanently?
         @template.destroy!
 
         I18n.t('template_has_been_removed')

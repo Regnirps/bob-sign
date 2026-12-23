@@ -1,8 +1,12 @@
 # frozen_string_literal: true
 
 class SubmissionsController < ApplicationController
+  include ArchiveOrDelete
+
   load_and_authorize_resource :template, only: %i[new create]
-  load_and_authorize_resource :submission, only: %i[show destroy]
+  load_and_authorize_resource :submission, only: :show
+  load_resource :submission, only: :destroy
+  before_action(only: :destroy) { authorize_archive_or_delete!(@submission) }
 
   prepend_before_action :maybe_redirect_com, only: %i[show]
 
@@ -83,7 +87,7 @@ class SubmissionsController < ApplicationController
 
   def destroy
     notice =
-      if params[:permanently].in?(['true', true])
+      if permanently?
         @submission.destroy!
 
         I18n.t('submission_has_been_removed')
@@ -100,7 +104,8 @@ class SubmissionsController < ApplicationController
 
       render turbo_stream: [turbo_stream.remove(@submission), turbo_stream.append_all('body', partial: 'shared/flash')]
     else
-      redirect_back(fallback_location: @submission.template_id ? template_path(@submission.template) : root_path,
+      template = @submission.template
+      redirect_back(fallback_location: template && can?(:read, template) ? template_path(template) : root_path,
                     notice:)
     end
   end

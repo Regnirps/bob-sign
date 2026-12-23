@@ -7,7 +7,8 @@ class StartFormSelfController < ApplicationController
   before_action :authorize_start!
 
   def update
-    @submitter = Submitters::StartForm.build_submitters_scope(@template, exclude_completed: true, source: :self)
+    @submitter = Submitters::StartForm.build_submitters_scope(@template, exclude_completed: true, source: :self,
+                                                                         created_by_user_id: current_user.id)
                                       .find_or_initialize_by(email: current_user.email)
 
     @submitter = Submitter.new(email: current_user.email) if @submitter.persisted? &&
@@ -17,7 +18,8 @@ class StartFormSelfController < ApplicationController
       @submitter.name = current_user.full_name
 
       Submitters::StartForm.assign_submission_attributes(
-        @submitter, @template, ip: request.remote_ip, user_agent: request.user_agent, source: :self
+        @submitter, @template, ip: request.remote_ip, user_agent: request.user_agent, source: :self,
+                               created_by_user_id: current_user.id
       )
 
       Submissions::AssignDefinedSubmitters.call(@submitter.submission)

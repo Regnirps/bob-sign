@@ -11,7 +11,7 @@
           <%= l(@submission.created_at.in_time_zone(current_account.timezone), format: :long, locale: current_account.locale) %>
         </p>
         <p class="text-base-content/80 mt-1">
-          <% if @submission.source == 'invite' %>
+          <% if @submission.source == 'invite' && @submission.created_by_user %>
             <%= t('submission_created_by_email_html', email: @submission.created_by_user.email) %>
           <% elsif @submission.created_by_user %>
             <%= t('submission_created_by_email_via_source_html', email: @submission.created_by_user.email, source: t("submission_sources.#{@submission.source}")) %>

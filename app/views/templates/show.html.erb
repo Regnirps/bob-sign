@@ -133,7 +133,7 @@
   </div>
 <% end %>
 <% view_archived_html = capture do %>
-  <% if (can?(:manage, :countless) || @template.submissions.where.not(archived_at: nil).exists?) && !@template.archived_at? %>
+  <% if (can?(:manage, :countless) || @template.submissions.accessible_by(current_ability).where.not(archived_at: nil).exists?) && !@template.archived_at? %>
     <div>
       <native-action data-placement="menu" data-label="<%= t('archived_submissions') %>">
         <a href="<%= template_archived_index_path(@template) %>" class="link text-sm" data-native-title="<%= t('archived') %>"><%= t('view_archived') %></a>
@@ -148,4 +148,4 @@
     <%= view_archived_html %>
   </div>
 <% end %>
-<%= render 'shared/app_tour', type: 'template', next_page_path: settings_account_path(params.permit(:tour)) %>
+<%= render 'shared/app_tour', type: 'template', next_page_path: can?(:read, current_account) ? settings_account_path(params.permit(:tour)) : settings_profile_index_path %>

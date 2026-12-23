@@ -4,7 +4,7 @@ class TemplatesRestoreController < ApplicationController
   load_and_authorize_resource :template
 
   def create
-    authorize!(:destroy, @template)
+    authorize!(:archive, @template)
 
     @template.update!(archived_at: nil)
 

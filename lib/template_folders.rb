@@ -46,8 +46,8 @@ module TemplateFolders
     case order
     when 'used_at'
       subquery =
-        Template.group(:folder_id)
-                .where(account_id: current_user.account_id)
+        Template.accessible_by(Ability.new(current_user))
+                .group(:folder_id)
                 .select(
                   :folder_id,
                   Template.arel_table[:updated_at].maximum.as('updated_at_max'),

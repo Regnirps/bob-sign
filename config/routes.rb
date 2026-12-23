@@ -115,6 +115,7 @@ Rails.application.routes.draw do
     resource :preferences, only: %i[show create destroy], controller: 'templates_preferences'
     resources :versions, only: %i[index show create], controller: 'templates_versions'
     resource :share_link, only: %i[show create], controller: 'templates_share_link'
+    resource :team_sharing, only: %i[update], controller: 'templates_team_sharing'
     resource :share_link_qr, only: %i[show], controller: 'templates_share_link_qr'
     resources :recipients, only: %i[create], controller: 'templates_recipients'
     resources :prefillable_fields, only: %i[create], controller: 'templates_prefillable_fields'
@@ -202,6 +203,7 @@ Rails.application.routes.draw do
                                defaults: { status: :archived }
     resources :integration_users, only: %i[index], path: 'users/:status', controller: 'users',
                                   defaults: { status: :integration }
+    resource :hidden_copies, only: %i[show destroy]
     resource :personalization, only: %i[show create], controller: 'personalization_settings'
     resources :webhooks, only: %i[index show new create update destroy], controller: 'webhook_settings' do
       post :resend

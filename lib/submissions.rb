@@ -117,11 +117,15 @@ module Submissions
 
     expire_at = params[:expire_at].presence || Templates.build_default_expire_at(template)
 
+    # BOB Pro: the page's "Add BCC" counts for a template with one signer too. The API ignores it here, as before.
+    submission_preferences = source == :invite ? preferences.slice(HiddenCopies::TEMPLATE_KEY) : {}
+
     parse_emails(emails, user).uniq.map do |email|
       submission = template.submissions.new(created_by_user: user,
                                             account_id: user.account_id,
                                             source:,
                                             expire_at:,
+                                            preferences: submission_preferences.dup,
                                             template_submitters: template.submitters)
 
       submission.submitters.new(email: normalize_email(email),

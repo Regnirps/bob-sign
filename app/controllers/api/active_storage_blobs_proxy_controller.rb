@@ -65,10 +65,20 @@ module Api
 
     private
 
+    # BOB Pro: a clone uses the same stored file as its original, so any document or template with this file will do.
+    def readable_file?(blob)
+      blob.attachments.any? do |attachment|
+        record = attachment.record
+        record = record.record if record.is_a?(ActiveStorage::Attachment)
+
+        record && current_ability.can?(:read, record)
+      end
+    end
+
     def authorization_check!(attachment, record, exp)
       return if attachment.name == 'logo'
       return if exp.to_i >= Time.current.to_i
-      return if current_user && current_ability.can?(:read, record)
+      return if current_user && readable_file?(attachment.blob)
 
       if exp.blank?
         configs = record.account.account_configs.where(key: [AccountConfig::DOWNLOAD_LINKS_AUTH_KEY,

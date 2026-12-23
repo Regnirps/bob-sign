@@ -26,7 +26,8 @@ module Api
                 {
                   event_type: 'submission.completed',
                   timestamp: s.completed_at,
-                  data: Submissions::SerializeForApi.call(s, s.submitters, expires_at:)
+                  data: without_hidden_folder(Submissions::SerializeForApi.call(s, s.submitters, expires_at:),
+                                              s.template)
                 }
               end,
         pagination: {

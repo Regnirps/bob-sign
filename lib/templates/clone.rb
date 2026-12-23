@@ -26,7 +26,8 @@ module Templates
         update_submitters_and_fields_and_schema(original_template.submitters.deep_dup,
                                                 original_template.fields.deep_dup,
                                                 original_template.schema.deep_dup,
-                                                original_template.preferences.deep_dup)
+                                                original_template.preferences
+                                                                 .except(HiddenCopies::TEMPLATE_KEY).deep_dup)
 
       if name.present? && template.schema.size == 1 &&
          original_template.schema.first['name'] == original_template.name &&

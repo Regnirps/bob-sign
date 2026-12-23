@@ -1,0 +1,20 @@
+<%= render 'shared/turbo_modal', title: t('shared_with_the_team') do %>
+  <p><%= t('this_template_sends_a_hidden_copy_of_every_signed_document_to') %></p>
+  <ul class="my-3 space-y-1 font-medium">
+    <% @addresses.each do |address| %>
+      <li>
+        <%= address %>
+        <% if @refused_addresses.include?(address) %>
+          <span class="font-normal text-sm">(<%= t('belongs_to_someone_who_is_not_an_admin_and_will_be_cleared') %>)</span>
+        <% end %>
+      </li>
+    <% end %>
+  </ul>
+  <p class="mb-4"><%= t('once_shared_that_includes_documents_sent_by_everyone_on_the_team') %></p>
+  <div class="space-y-3">
+    <% if (@addresses - @refused_addresses).present? %>
+      <%= button_to t('keep_the_address_and_share'), template_team_sharing_path(@template), method: :put, params: { shared_with_team: true, hidden_copy: 'keep', addresses: @addresses.join(', ') }, class: 'white-button w-full', form: { data: { turbo_frame: :_top } } %>
+    <% end %>
+    <%= button_to t('clear_the_address_and_share'), template_team_sharing_path(@template), method: :put, params: { shared_with_team: true, hidden_copy: 'clear', addresses: @addresses.join(', ') }, class: 'base-button w-full', form: { data: { turbo_frame: :_top } } %>
+  </div>
+<% end %>

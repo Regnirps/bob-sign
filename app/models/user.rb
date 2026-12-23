@@ -49,7 +49,8 @@
 #
 class User < ApplicationRecord
   ROLES = [
-    ADMIN_ROLE = 'admin'
+    ADMIN_ROLE = 'admin',
+    MEMBER_ROLE = 'member'
   ].freeze
 
   EMAIL_REGEXP = /[^@;,<>\s]+@[^@;,<>\s]+/
@@ -76,12 +77,13 @@ class User < ApplicationRecord
 
   include SignInSession
 
-  attribute :role, :string, default: ADMIN_ROLE
+  attribute :role, :string, default: MEMBER_ROLE
   attribute :uuid, :string, default: -> { SecureRandom.uuid }
 
   scope :active, -> { where(archived_at: nil) }
   scope :archived, -> { where.not(archived_at: nil) }
   scope :admins, -> { where(role: ADMIN_ROLE) }
+  scope :active_admins, -> { active.admins }
 
   validates :email, format: { with: VALIDATE_EMAIL_REGEXP }
 
@@ -91,6 +93,11 @@ class User < ApplicationRecord
 
   def active_for_authentication?
     super && !archived_at? && !account.archived_at?
+  end
+
+  # BOB Pro: the one test for "is an Admin right now"; the scope above is the same rule as a query.
+  def active_admin?
+    role == ADMIN_ROLE && !archived_at?
   end
 
   def remember_me
