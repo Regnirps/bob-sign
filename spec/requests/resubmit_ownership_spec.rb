@@ -81,6 +81,23 @@ describe 'Self-signing and signing again' do
       expect(emails_to(other_sender)).to be_empty
     end
 
+    it 'tells nobody when a document with no recorded sender is declined' do
+      submission = build_row(created_by_user: nil, source: :self)
+      submitter = submission.submitters.first
+
+      Sidekiq.testing!(:inline) do
+        post submit_form_decline_index_path(submitter.slug), params: { reason: 'No' }
+      end
+
+      expect(submitter.reload.declined_at).to be_present
+      expect(ActionMailer::Base.deliveries).to be_empty
+
+      submission.update!(source: :link)
+      submitter.update!(declined_at: nil)
+      Sidekiq.testing!(:inline) { post submit_form_decline_index_path(submitter.slug) }
+      expect(emails_to(author).size).to eq(1)
+    end
+
     it 'keeps an original nobody is recorded as having sent out of reach of the author' do
       %i[self invite].each do |source|
         reset!

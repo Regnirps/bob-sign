@@ -54,7 +54,7 @@ class SubmissionsController < ApplicationController
   def create
     return redirect_to template_path(@template), alert: I18n.t('template_has_been_archived') if @template.archived_at?
 
-    save_template_message(@template, params) if params[:save_message] == '1' && can?(:update, @template)
+    save_template_message(@template, params) if params[:save_message] == '1'
 
     [params.delete(:subject), params.delete(:body)] if params[:is_custom_message] != '1'
 
@@ -130,10 +130,15 @@ class SubmissionsController < ApplicationController
   end
 
   def save_template_message(template, params)
-    template.preferences['request_email_subject'] = params[:subject] if params[:subject].present?
-    template.preferences['request_email_body'] = params[:body] if params[:body].present?
+    # BOB Pro: takes turns with an Admin sharing the template, so the permission is the latest.
+    template.with_lock do
+      next unless can?(:update, template)
 
-    template.save!
+      template.preferences['request_email_subject'] = params[:subject] if params[:subject].present?
+      template.preferences['request_email_body'] = params[:body] if params[:body].present?
+
+      template.save!
+    end
   end
 
   def submissions_params

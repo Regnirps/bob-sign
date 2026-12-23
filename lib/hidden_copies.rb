@@ -44,7 +44,7 @@ module HiddenCopies
   # Templates of the account, and the account itself, that send hidden copies to this address.
   def using(account, email)
     templates = account.templates.where('preferences LIKE ?', "%#{TEMPLATE_KEY}%")
-                       .select { |template| includes?(parse_template(template), email) }
+                       .order(:id).select { |template| includes?(parse_template(template), email) }
     config = account_config(account.id)
 
     [templates, (config if includes?(parse(config&.value), email))]
@@ -61,7 +61,10 @@ module HiddenCopies
 
     ApplicationRecord.transaction do
       templates.each do |template|
-        assign_template(template, parse_template(template).reject { |address| same?(address, email) }).save!
+        # The lock reads the template again, so an address or a setting saved in the meantime is kept.
+        template.with_lock do
+          assign_template(template, parse_template(template).reject { |address| same?(address, email) }).save!
+        end
       end
 
       next unless config

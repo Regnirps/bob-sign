@@ -48,7 +48,7 @@ module Submitters
         if find_params.compact_blank.blank?
           Submitter.new
         else
-          build_submitters_scope(template, exclude_completed:).find_or_initialize_by(find_params)
+          lookup_scope(template, exclude_completed:, current_user:).find_or_initialize_by(find_params)
         end
 
       if submitter.persisted? && !can_reopen?(template, submitter, request:, current_user:)
@@ -71,6 +71,16 @@ module Submitters
         .where(declined_at: nil)
         .where(external_id: nil)
         .then { |rel| exclude_completed ? rel.where(completed_at: nil) : rel }
+    end
+
+    # BOB Pro: whom the start form looks for. Without a public link only a signed-in person gets here, and a match says
+    # that this email has a document, so anyone but an Admin looks among the documents they own.
+    def lookup_scope(template, exclude_completed:, current_user:)
+      scope = build_submitters_scope(template, exclude_completed:)
+
+      return scope if template.shared_link? || current_user.nil? || current_user.active_admin?
+
+      scope.where(submission_id: Submissions::Owner.scope(current_user).select(:id))
     end
 
     # What a signer's resubmit records: the sender of the original, whatever its source, and no one when it had none.

@@ -693,16 +693,275 @@ describe 'Member access' do
       end.not_to(change { other_template.reload.attributes })
     end
 
-    it "does not reach another sender's unfinished document by typing its signer's email on the start form" do
-      other_submission.submitters.update_all(completed_at: nil)
-      other_submission.update!(completed_at: nil, source: :link, created_by_user: nil)
-      submitter = other_submission.submitters.first
-
+    it 'leaves the hidden parts of a shared template out of its page and send form' do
+      other_template.update!(submitters: other_template.submitters + [{ 'name' => 'Second', 'uuid' => 'second' }])
+      other_submission.update!(archived_at: Time.current, submitters_order: :random)
+      order_box = -> { Nokogiri::HTML(response.body).at_css('input[type=checkbox][name="preserve_order"]') }
       sign_in(member)
-      put start_form_path(other_template.slug), params: { submitter: { email: submitter.email } }
 
-      expect(response.location.to_s).not_to include(submitter.slug)
-      expect(response.body).not_to include(submitter.slug)
+      get template_path(other_template)
+      expect(response.body).not_to include(template_archived_index_path(other_template))
+      get new_template_submission_path(other_template)
+      expect(order_box.call['checked']).to eq('checked')
+
+      build_submission(other_template, member, 'own-signer-two',
+                       archived_at: Time.current, submitters_order: :random)
+
+      get template_path(other_template)
+      expect(response.body).to include(template_archived_index_path(other_template))
+      get new_template_submission_path(other_template)
+      expect(order_box.call['checked']).to be_nil
+    end
+  end
+
+  describe 'the start form of a shared template' do
+    let(:submitter) { other_submission.submitters.first }
+    let(:unknown_email) { 'nobody@example.com' }
+
+    before do
+      allow(Accounts).to receive(:can_send_emails?).and_return(true)
+      allow(RateLimit).to receive(:call).and_return(true)
+      other_template.update!(shared_with_team: true)
+      other_submission.update!(source: :invite)
+    end
+
+    def unfinish(submission)
+      submission.submitters.update_all(completed_at: nil)
+      submission.update!(completed_at: nil)
+    end
+
+    def start(email, **)
+      put(start_form_path(other_template.slug), params: { submitter: { email: }, ** })
+    end
+
+    # What the page answers, without the parts that differ from one new document to the next.
+    def answer
+      new_slug = Submitter.order(:id).last.slug
+
+      [response.status, response.location.to_s.sub(new_slug, 'NEW'), flash.to_h, enqueued_codes]
+    end
+
+    def enqueued_codes
+      Sidekiq::Job.jobs.count { |job| job['wrapped'].to_s == 'ActionMailer::MailDeliveryJob' }
+    end
+
+    it "answers for another sender's document as for an unknown email, finished or not" do
+      sign_in(member)
+
+      start(unknown_email)
+      unknown = answer
+      expect(unknown).to match([302, a_string_ending_with(submit_form_path('NEW')), {}, 0])
+
+      expect(other_submission).to have_attributes(source: 'invite', created_by_user_id: admin.id)
+      start(submitter.email)
+      expect(answer).to eq(unknown)
+
+      unfinish(other_submission)
+      Submission.where.not(id: [other_submission.id, own_submission.id]).destroy_all
+      start(submitter.email)
+      expect(answer).to eq(unknown)
+      expect(response.location).not_to include(submitter.slug)
+      expect(Submission.last).to have_attributes(source: 'link', created_by_user_id: nil)
+    end
+
+    it "sends no code to another sender's signer and does not say that they are known" do
+      unfinish(other_submission)
+      sign_in(member)
+
+      [unknown_email, submitter.email].each do |email|
+        post start_form_email_2fa_send_index_path, params: { slug: other_template.slug, submitter: { email: } }
+        expect(response).to redirect_to(start_form_path(other_template.slug))
+      end
+
+      expect(enqueued_codes).to eq(0)
+    end
+
+    it 'finds the documents they sent themselves' do
+      sent = build_submission(other_template, member, 'own-signer-two', source: :invite)
+      sign_in(member)
+
+      start('own-signer-two@example.com')
+      expect(response.location).to include(start_form_completed_path(other_template.slug))
+
+      unfinish(sent)
+      expect { start('own-signer-two@example.com') }.not_to change(Submission, :count)
+      expect(response.body).to include('one_time_code')
+    end
+
+    it 'finds every document for an Admin, as before' do
+      sign_in(create(:user, account:))
+
+      start(submitter.email)
+      expect(response.location).to include(start_form_completed_path(other_template.slug))
+    end
+
+    it 'works the same for everyone when the template has a public link, and hands over no unfinished document' do
+      other_template.update!(shared_link: true)
+
+      [member, nil].each do |person|
+        reset!
+        sign_in(person) if person
+
+        start(submitter.email)
+        expect(response.location).to include(start_form_completed_path(other_template.slug))
+        get response.location
+        expect(response).to have_http_status(:ok)
+      end
+
+      unfinish(other_submission)
+
+      [member, nil].each do |person|
+        reset!
+        sign_in(person) if person
+
+        expect { start(submitter.email) }.not_to change(Submission, :count)
+        expect(response).to have_http_status(:ok)
+        expect(response.body).to include('one_time_code')
+        expect(response.body).not_to include(submitter.slug)
+        expect(enqueued_codes).to eq(1)
+        Sidekiq::Job.clear_all
+      end
+    end
+  end
+
+  # Someone else's template that was shared when the Member sent from it and is not any more.
+  describe 'their own document from a template they can no longer read' do
+    let!(:sent) do
+      build_submission(other_template, member, 'own-signer-two', archived_at: Time.current, completed_at: nil)
+        .tap { |submission| submission.update!(completed_at: nil) }
+    end
+
+    before { sign_in(member) }
+
+    it 'opens, without a link to the template, and can be unarchived' do
+      get submission_path(sent)
+
+      expect(response).to have_http_status(:ok)
+      expect(response.body).to include(submission_unarchive_index_path(sent))
+      expect(response.body).not_to include(%("#{template_path(other_template)}"))
+
+      sent.update!(archived_at: nil)
+      get submissions_path
+
+      expect(response.body).to include('own-signer-two')
+      expect(response.body).not_to include(%("#{template_path(other_template)}"))
+    end
+
+    it 'does not confirm the name of its folder, or of one inside a folder they see, in a filter' do
+      sent.update!(archived_at: nil)
+      get submissions_path(folder: 'Hidden Folder')
+      expect(response.body).not_to include('own-signer-two')
+
+      own_template.folder.update!(name: 'Own Folder')
+      hidden_folder.update!(parent_folder: own_template.folder)
+
+      ['Own Folder', 'Own Folder / Hidden Folder'].each do |folder|
+        get submissions_path(folder:)
+        expect(response.body).not_to include('own-signer-two')
+      end
+
+      get submissions_path(folder: 'Own Folder')
+      expect(response.body).to include('own-signer')
+
+      sign_in(admin)
+      get submissions_path(folder: 'Own Folder')
+      expect(response.body).to include('own-signer-two')
+    end
+
+    it 'does not come up in the search of the folder the template is in' do
+      sent.update!(archived_at: nil)
+      build_template('Shared One', author: admin, folder: hidden_folder, shared_with_team: true)
+
+      get folder_path(hidden_folder, q: 'own-signer-two')
+
+      expect(response).to have_http_status(:ok)
+      expect(Nokogiri::HTML(response.body).css("a[href='#{submission_path(sent)}']")).to be_empty
+    end
+  end
+
+  describe 'smaller places that could tell about someone else' do
+    let(:mobile_app) { { 'User-Agent': 'Hotwire Native iOS' } }
+
+    it "uses none of someone else's template in the API examples" do
+      newest = build_template('Hidden Newest', author: admin)
+      newest.update!(submitters: [newest.submitters.first.merge('name' => 'Hidden Role')])
+      sign_in(member)
+
+      get settings_api_index_path
+
+      expect(response.body).to include(api_template_url(own_template))
+      expect(response.body).not_to include(api_template_url(newest))
+      expect(response.body).not_to match(/template_id[^\d]{1,20}#{newest.id}\b/)
+      expect(response.body).not_to include('Hidden Role')
+
+      own_template.destroy!
+      get settings_api_index_path
+      expect(response.body).to include(api_template_url(1))
+    end
+
+    it "offers no download on the completed page of someone else's document" do
+      sign_in(member)
+
+      { other_submission => false, own_submission => true }.each do |submission, offered|
+        submitter = submission.submitters.first
+        get submit_form_completed_path(submitter.slug)
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body.include?(submit_form_documents_path(submitter.slug))).to be(offered)
+      end
+    end
+
+    it "keeps the account's custom fields out of a Member's template builder" do
+      create(:account_config, account:, key: AccountConfig::TEMPLATE_CUSTOM_FIELDS_KEY,
+                              value: [{ name: 'Account Wide Field', type: 'text', uuid: SecureRandom.uuid }])
+
+      { member => false, admin => true }.each do |person, shown|
+        sign_in(person)
+        get edit_template_path(own_template)
+
+        expect(response).to have_http_status(:ok)
+        expect(response.body.include?('Account Wide Field')).to be(shown)
+      end
+    end
+
+    it "does not say in the mobile app's folder page that someone else has archived templates" do
+      other_template.update!(archived_at: Time.current)
+      sign_in(member)
+
+      get folder_path(own_template.folder), headers: mobile_app
+      expect(response).to have_http_status(:ok)
+      expect(response.body).not_to include(%(href="#{templates_archived_index_path}"))
+
+      build_template('Own Archived', author: member, archived_at: Time.current)
+      get folder_path(own_template.folder), headers: mobile_app
+      expect(response.body).to include(%(href="#{templates_archived_index_path}"))
+    end
+  end
+
+  describe 'a document nobody is recorded as having sent, for an Admin' do
+    let(:lost) { build_submission(own_template, nil, 'lost-signer', source: :invite) }
+
+    before { sign_in(admin) }
+
+    it 'opens its event log' do
+      get submission_events_path(lost)
+
+      expect(response).to have_http_status(:ok)
+    end
+
+    it "shows a sender in the list only when there is one, not the template's author" do
+      shown = lambda { |submission|
+        get submissions_path
+        Nokogiri::HTML(response.body).at_css("#submission_#{submission.id}").text
+      }
+
+      expect(shown.call(lost)).not_to include('Mary Member')
+
+      lost.update!(source: :link)
+      expect(shown.call(lost)).to include('Mary Member')
+
+      lost.update!(created_by_user: admin)
+      expect(shown.call(lost)).to include('Hidden Colleague')
     end
   end
 

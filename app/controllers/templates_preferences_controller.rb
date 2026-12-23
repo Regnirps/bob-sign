@@ -21,12 +21,14 @@ class TemplatesPreferencesController < ApplicationController
   end
 
   def create
-    authorize!(:update, @template)
-    authorize!(:set_hidden_copy, @template) if template_params[:preferences].key?(HiddenCopies::TEMPLATE_KEY)
+    preferences = template_params[:preferences]
 
-    @template.preferences = @template.preferences.merge(template_params[:preferences])
-    @template.preferences = @template.preferences.reject { |_, v| (v.is_a?(String) || v.is_a?(Hash)) && v.blank? }
-    @template.save!
+    change_preferences do
+      authorize!(:set_hidden_copy, @template) if preferences.key?(HiddenCopies::TEMPLATE_KEY)
+
+      @template.preferences = @template.preferences.merge(preferences)
+      @template.preferences = @template.preferences.reject { |_, v| (v.is_a?(String) || v.is_a?(Hash)) && v.blank? }
+    end
 
     head :ok
   end
@@ -39,11 +41,9 @@ class TemplatesPreferencesController < ApplicationController
 
     return head :ok if preferences_to_delete.blank?
 
-    preferences_to_delete.each do |key|
-      @template.preferences.delete(key)
+    change_preferences do
+      preferences_to_delete.each { |key| @template.preferences.delete(key) }
     end
-
-    @template.save!
 
     render turbo_stream: turbo_stream.replace("#{config_key}_form",
                                               partial: "templates_preferences/#{config_key}_form"),
@@ -51,6 +51,17 @@ class TemplatesPreferencesController < ApplicationController
   end
 
   private
+
+  # BOB Pro: takes turns with an Admin sharing the template, so the permission and the stored address are the latest.
+  def change_preferences
+    @template.with_lock do
+      authorize!(:update, @template)
+
+      yield
+
+      @template.save!
+    end
+  end
 
   def template_params
     params.require(:template).permit(

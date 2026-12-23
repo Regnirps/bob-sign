@@ -123,9 +123,12 @@ class UsersController < ApplicationController
     end
 
     @user.archived_at = Time.current
-    Users::ChangeAccess.save(@user)
 
-    redirect_back fallback_location: settings_users_path, notice: I18n.t('user_has_been_removed')
+    if Users::ChangeAccess.save(@user)
+      redirect_back fallback_location: settings_users_path, notice: I18n.t('user_has_been_removed')
+    else
+      redirect_back fallback_location: settings_users_path, alert: I18n.t('unable_to_remove_user')
+    end
   end
 
   private

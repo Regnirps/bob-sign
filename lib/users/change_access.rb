@@ -9,6 +9,7 @@ module Users
     module_function
 
     # False when the user is not valid; raises LastAdmin, with nothing saved, when no active Admin would be left.
+    # Archiving or restoring alone skips the other checks, so an old row that no longer passes them can still go.
     def save(user)
       ApplicationRecord.transaction do
         # Two changes at once wait for each other here, so the second one sees the first one's result.
@@ -16,7 +17,7 @@ module Users
 
         admin_of = User.active_admins.where(id: user.id).pick(:account_id)
 
-        next false unless user.save
+        next false unless user.save(validate: user.changed != ['archived_at'])
 
         ended(admin_of) if admin_of && !(user.active_admin? && user.account_id == admin_of)
 
@@ -36,7 +37,9 @@ module Users
       User.where(account_id: testing_accounts).find_each do |testing_user|
         testing_user.access_tokens.destroy_all
         testing_user.mcp_tokens.destroy_all
-        testing_user.update!(password: SecureRandom.hex)
+        # Not held up by an email the app would no longer accept: the password has to go.
+        testing_user.password = SecureRandom.hex
+        testing_user.save!(validate: false)
       end
     end
   end

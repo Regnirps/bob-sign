@@ -13,10 +13,12 @@
       </div>
       <div class="flex-shrink-0 lg:mt-2 max-w-[50%] lg:max-w-full">
         <div class="flex text-xs flex-col text-base-content/60  space-y-0.5">
-          <span class="flex items-center space-x-1">
-            <%= svg_icon('user', class: 'w-4 h-4 flex-shrink-0') %>
-            <span class="truncate"><%= (submission.created_by_user || template&.author)&.full_name.presence || (submission.created_by_user || template&.author)&.email.to_s.sub(/\+\w+@/, '@') %></span>
-          </span>
+          <% if (owner = submission.owner) %>
+            <span class="flex items-center space-x-1">
+              <%= svg_icon('user', class: 'w-4 h-4 flex-shrink-0') %>
+              <span class="truncate"><%= owner.full_name.presence || owner.email.sub(/\+\w+@/, '@') %></span>
+            </span>
+          <% end %>
           <span class="flex items-center space-x-1">
             <%= svg_icon('calendar', class: 'w-4 h-4 flex-shrink-0') %>
             <span><%= l(submission.created_at.in_time_zone(current_account.timezone), format: :short, locale: current_account.locale) %></span>

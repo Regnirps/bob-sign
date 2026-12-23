@@ -244,6 +244,20 @@ describe 'Hidden copies' do
       expect(account.account_configs).not_to exist(key: AccountConfig::BCC_EMAILS)
     end
 
+    it 'keeps what someone saved on the template while the old address was being cleared' do
+      allow(HiddenCopies).to receive(:using).and_wrap_original do |original, *args|
+        original.call(*args).tap do
+          Template.find(template.id).update!(
+            preferences: { bcc_completed: 'old@example.com, added@example.org', submitters_order: 'random' }
+          )
+        end
+      end
+
+      delete settings_hidden_copies_path, params: { email: 'old@example.com' }
+
+      expect(template.reload.preferences).to eq('bcc_completed' => 'added@example.org', 'submitters_order' => 'random')
+    end
+
     it 'shows nothing when only the name changes or the old address is not used' do
       patch user_path(person), params: { user: { first_name: 'Renamed', email: person.email } }
       expect(response).to redirect_to(settings_users_path)
@@ -259,6 +273,60 @@ describe 'Hidden copies' do
 
       expect(response).to redirect_to(settings_hidden_copies_path(email: 'outside@example.org'))
     end
+  end
+
+  # The Admin's change lands after the Member's request has loaded the template and before it saves.
+  describe 'sharing that lands while its author saves' do
+    let(:template) { template_of(member) }
+
+    before do
+      template.update!(preferences: { request_email_subject: 'Old' })
+      sign_in(member)
+
+      shared = false
+      allow_any_instance_of(Ability).to receive(:authorize!).and_wrap_original do |original, *args|
+        original.call(*args).tap do
+          Template.where(id: template.id).update_all(shared_with_team: true) unless shared
+          shared = true
+        end
+      end
+    end
+
+    it 'refuses to save its preferences' do
+      post template_preferences_path(template), params: { template: { preferences: { request_email_subject: 'New' } } }
+
+      expect(response).to redirect_to(root_path)
+      expect(template.reload).to have_attributes(shared_with_team: true,
+                                                 preferences: { 'request_email_subject' => 'Old' })
+    end
+
+    it 'refuses to reset its preferences' do
+      delete template_preferences_path(template), params: { config_key: AccountConfig::SUBMITTER_INVITATION_EMAIL_KEY }
+
+      expect(response).to redirect_to(root_path)
+      expect(template.reload).to have_attributes(shared_with_team: true,
+                                                 preferences: { 'request_email_subject' => 'Old' })
+    end
+
+    it 'sends without saving the message to the template' do
+      post template_submissions_path(template),
+           params: { emails: 'signer@example.com', save_message: '1', is_custom_message: '1', subject: 'New',
+                     body: 'New {{submitter.link}}' }
+
+      expect(Submission.last).to have_attributes(template_id: template.id, created_by_user_id: member.id)
+      expect(template.reload).to have_attributes(shared_with_team: true,
+                                                 preferences: { 'request_email_subject' => 'Old' })
+    end
+  end
+
+  it 'saves the message to the template when asked to' do
+    template = template_of(member)
+    sign_in(member)
+
+    post template_submissions_path(template),
+         params: { emails: 'signer@example.com', save_message: '1', is_custom_message: '1', subject: 'New' }
+
+    expect(template.reload.preferences).to include('request_email_subject' => 'New')
   end
 
   describe 'sharing a template with the team' do

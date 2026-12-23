@@ -158,6 +158,58 @@ describe 'User roles' do
     end
   end
 
+  describe 'an old row that the app would no longer accept' do
+    let(:old_row) { create(:user, account:).tap { |user| user.update_columns(email: "o'brien@example.com") } }
+
+    before { sign_in(admin) }
+
+    it 'can be removed and put back, and an edit of it says what is wrong' do
+      expect(old_row).not_to be_valid
+
+      delete user_path(old_row)
+      expect(old_row.reload.archived_at).to be_present
+      expect(flash[:notice]).to eq('User has been removed.')
+
+      change_user(old_row, archived_at: '')
+      expect(old_row.reload.archived_at).to be_nil
+
+      change_user(old_row, archived_at: Time.current)
+      expect(old_row.reload.archived_at).to be_present
+
+      change_user(old_row, role: 'member')
+      expect(response).to have_http_status(:unprocessable_content)
+      expect(response.body).to include('Email is invalid')
+      expect(old_row.reload.role).to eq('admin')
+    end
+
+    it 'is still refused as the last active Admin' do
+      other = create(:account)
+      old_row.update_columns(account_id: other.id)
+      old_row.reload.archived_at = Time.current
+
+      expect { Users::ChangeAccess.save(old_row) }.to raise_error(Users::ChangeAccess::LastAdmin)
+      expect(old_row.reload.archived_at).to be_nil
+    end
+
+    it 'does not hold up removing an Admin when it is the testing user' do
+      Accounts.find_or_create_testing_user(account)
+      testing_user = User.find_by!(account: account.testing_accounts)
+      testing_user.update_columns(email: "o'brien+test@example.com")
+
+      expect { delete user_path(second_admin) }.to(change { testing_user.reload.encrypted_password })
+      expect(second_admin.reload.archived_at).to be_present
+    end
+
+    it 'does not say that someone was removed when they were not' do
+      allow(Users::ChangeAccess).to receive(:save).and_return(false)
+
+      delete user_path(second_admin)
+
+      expect(flash[:notice]).to be_nil
+      expect(flash[:alert]).to eq('Unable to remove user.')
+    end
+  end
+
   describe 'test mode' do
     let(:testing_user) { User.find_by!(account: account.testing_accounts) }
 
