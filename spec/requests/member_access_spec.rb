@@ -351,6 +351,9 @@ describe 'Member access' do
           [:patch, settings_webhook_path(webhook), { webhook_url: { url: 'https://example.com/a' } }],
           [:delete, settings_webhook_path(webhook), {}],
           [:post, settings_webhook_resend_path(webhook), {}],
+          [:patch, webhook_preference_path(webhook), { webhook_url: { events: { 'form.viewed' => '1' } } }],
+          [:patch, webhook_secret_path(webhook), { webhook_url: { secret: { key: 'a', value: 'b' } } }],
+          [:post, submission_resend_email_index_path(own_submission), {}],
           [:post, testing_account_path, {}],
           [:post, template_sharings_testing_index_path, { template_id: own_template.id, value: '1' }],
           [:post, settings_search_entries_reindex_index_path, {}],
@@ -385,6 +388,18 @@ describe 'Member access' do
       get settings_profile_index_path
       expect(response.body).to include(settings_mcp_index_path)
       expect(response.body).not_to include(settings_users_path, settings_account_path, settings_notifications_path)
+    end
+
+    it "does not reach someone else's tokens" do
+      create(:account_config, account:, key: AccountConfig::ENABLE_MCP_KEY, value: true)
+      token = admin.mcp_tokens.create!(name: 'Hidden token')
+
+      get settings_mcp_index_path
+      expect(response.body).not_to include('Hidden token')
+
+      delete settings_mcp_path(token)
+      expect(response).to redirect_to(root_path)
+      expect(token.reload.archived_at).to be_nil
     end
 
     it 'does not let them change their own login email' do

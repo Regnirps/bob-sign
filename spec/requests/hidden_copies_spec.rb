@@ -112,6 +112,21 @@ describe 'Hidden copies' do
     end
   end
 
+  it 'uses the typed and the stored address for a template with several signers too' do
+    account_address("#{member.email}, archive@example.org")
+    template = template_of(admin, submitter_count: 2)
+    signers = template.submitters.map.with_index { |s, i| { uuid: s['uuid'], email: "signer#{i}@example.com" } }
+
+    sign_in(admin)
+    post template_submissions_path(template),
+         params: { submission: { '1' => { submitters: signers } }, bcc_completed: [typed] }
+
+    submission = Submission.order(:id).last
+    submission.submitters.each { |submitter| submitter.update!(completed_at: Time.current) }
+
+    expect(HiddenCopies.for_submission(submission)).to contain_exactly(typed, 'archive@example.org')
+  end
+
   it 'shows no stored address on the send form' do
     account_address('archive@example.org')
 
