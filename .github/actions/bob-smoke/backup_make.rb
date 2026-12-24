@@ -61,10 +61,9 @@ File.write(blobs[1].service.path_for(blobs[1].key), 'damaged')
 run = BobBackupRun.claim(Time.utc(2027, 1, 15, 12)) || abort('No run could start')
 
 GC.start
-File.write('/proc/self/clear_refs', '5') # Starts the peak (VmHWM) again from here.
 before = memory_kb('VmRSS')
 BobBackup::Runner.new(run, settings: BobBackup::Settings.new, store: FolderStore.new(folder)).call
-grown = memory_kb('VmHWM') - before
+grown = memory_kb('VmHWM') - before # The highest it has ever been, against what it was before the copy.
 
 run.reload
 abort("The run ended as #{run.state} (#{run.reason})") unless run.state == 'succeeded'

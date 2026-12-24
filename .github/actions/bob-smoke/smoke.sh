@@ -147,7 +147,7 @@ fi
 #    original. backup_check.rb must also refuse a copy that is cut short.
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 in_app() { docker exec -w /app "$@"; }
-in_app "$app" mkdir -p /tmp/bob-backup
+in_app "$app" mkdir -m 777 /tmp/bob-backup # The app gives up root when it starts.
 docker cp -q "$here/backup_make.rb" "$app:/tmp/bob-backup/make.rb"
 docker cp -q "$here/backup_check.rb" "$app:/tmp/bob-backup/check.rb"
 in_app "$app" age-keygen -o /tmp/bob-backup/key 2> /dev/null
@@ -155,7 +155,7 @@ recipient="$(in_app "$app" age-keygen -y /tmp/bob-backup/key)"
 in_app -e BOB_BACKUP_BUCKET=none -e BOB_BACKUP_REGION=none -e BOB_BACKUP_ACCESS_KEY_ID=none \
   -e BOB_BACKUP_SECRET_ACCESS_KEY=none -e BOB_BACKUP_RECIPIENT="$recipient" \
   "$app" bundle exec rails runner /tmp/bob-backup/make.rb /tmp/bob-backup/copy > "$work/backup-make.log" 2>&1 \
-  || { tail -n 20 "$work/backup-make.log"; fail "No copy could be made"; }
+  || { grep -v '^[[:space:]]*from ' "$work/backup-make.log" | tail -n 20; fail "No copy could be made"; }
 grep '^Copy made' "$work/backup-make.log" || fail "No copy was made"
 
 check_copy() {
