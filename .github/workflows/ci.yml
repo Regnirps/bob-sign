@@ -130,7 +130,7 @@ jobs:
 
     steps:
       - name: Install packages
-        run: apk add --no-cache build-base git libpq-dev yaml-dev nodejs yarn tar zstd gzip wget unzip vips leptonica chromium
+        run: apk add --no-cache build-base git libpq-dev yaml-dev nodejs yarn tar zstd gzip wget unzip vips leptonica chromium postgresql18-client age
       - uses: actions/checkout@v4
       - name: Cache node_modules
         uses: actions/cache@v4

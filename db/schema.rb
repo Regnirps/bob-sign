@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_120000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_24_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "btree_gin"
   enable_extension "pg_catalog.plpgsql"
@@ -97,6 +97,30 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_120000) do
     t.bigint "blob_id", null: false
     t.string "variation_digest", null: false
     t.index ["blob_id", "variation_digest"], name: "index_active_storage_variant_records_uniqueness", unique: true
+  end
+
+  create_table "bob_backup_notices", force: :cascade do |t|
+    t.string "key", null: false
+    t.string "kind", null: false
+    t.datetime "created_at", null: false
+    t.index ["key"], name: "index_bob_backup_notices_on_key", unique: true
+  end
+
+  create_table "bob_backup_runs", id: :string, force: :cascade do |t|
+    t.string "month", null: false
+    t.string "state", null: false
+    t.string "token", null: false
+    t.datetime "started_at", null: false
+    t.datetime "heartbeat_at", null: false
+    t.datetime "sent_at"
+    t.datetime "finished_at"
+    t.string "reason"
+    t.bigint "bytes"
+    t.integer "files_count"
+    t.integer "missing_count"
+    t.integer "damaged_count"
+    t.index ["month"], name: "index_bob_backup_runs_on_month"
+    t.index ["state"], name: "index_bob_backup_runs_on_one_running", unique: true, where: "((state)::text = 'running'::text)"
   end
 
   create_table "completed_documents", force: :cascade do |t|

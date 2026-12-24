@@ -142,4 +142,34 @@ if [ "$(cut -d. -f1,2 <<< "$ours")" != "$(cut -d. -f1,2 <<< "$official")" ]; the
   fail "Redis major.minor differs: ours $ours, official $official"
 fi
 
+# 8. The monthly copy (lib/bob_backup.rb), with this image's own pg_dump and age: make one
+#    into a folder, open it with a throwaway key, restore it and compare it with the
+#    original. backup_check.rb must also refuse a copy that is cut short.
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+in_app() { docker exec -w /app "$@"; }
+in_app "$app" mkdir -m 777 /tmp/bob-backup # The app gives up root when it starts.
+docker cp -q "$here/backup_make.rb" "$app:/tmp/bob-backup/make.rb"
+docker cp -q "$here/backup_check.rb" "$app:/tmp/bob-backup/check.rb"
+in_app "$app" age-keygen -o /tmp/bob-backup/key 2> /dev/null
+recipient="$(in_app "$app" age-keygen -y /tmp/bob-backup/key)"
+in_app -e BOB_BACKUP_BUCKET=none -e BOB_BACKUP_REGION=none -e BOB_BACKUP_ACCESS_KEY_ID=none \
+  -e BOB_BACKUP_SECRET_ACCESS_KEY=none -e BOB_BACKUP_RECIPIENT="$recipient" \
+  "$app" bundle exec rails runner /tmp/bob-backup/make.rb /tmp/bob-backup/copy > "$work/backup-make.log" 2>&1 \
+  || { grep -v '^[[:space:]]*from ' "$work/backup-make.log" | tail -n 20; fail "No copy could be made"; }
+grep '^Copy made' "$work/backup-make.log" || fail "No copy was made"
+
+check_copy() {
+  in_app "$app" ruby /tmp/bob-backup/check.rb "$1" /tmp/bob-backup/key /data/docuseal/attachments
+}
+check_copy /tmp/bob-backup/copy || fail "The copy does not match the original"
+
+for name in database.dump files.tar manifest.json; do
+  in_app "$app" sh -c "rm -rf /tmp/bob-backup/cut && cp -r /tmp/bob-backup/copy /tmp/bob-backup/cut && \
+    truncate -s \$((\$(stat -c %s /tmp/bob-backup/copy/$name.age) - 100)) /tmp/bob-backup/cut/$name.age"
+  if out="$(check_copy /tmp/bob-backup/cut 2>&1)"; then fail "A $name.age cut short passed the check"; fi
+  grep -qxF "CHECK FAILED: $name.age cannot be opened" <<< "$out" || fail "A $name.age cut short failed for another reason: $out"
+done
+echo "Copy cut short: refused, for each of its three files"
+echo "- Monthly copy: made, opened, restored and compared; refused when cut short" >> "$GITHUB_STEP_SUMMARY"
+
 echo "Smoke test passed"
