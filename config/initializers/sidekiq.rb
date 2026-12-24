@@ -27,4 +27,11 @@ Sidekiq.configure_server do |config|
     config.death_handlers << ->(job, exception) { BobJobAlert.job_died(job, exception) }
     config.error_handlers << ->(exception, context, _config = nil) { BobJobAlert.job_failed(exception, context) }
   end
+
+  # BOB Pro (SIGN-BAK-1): the hourly check for the monthly copy, see lib/bob_backup.rb. It
+  # starts with Sidekiq and does nothing unless the BOB_BACKUP_* settings are there.
+  unless config[:bob_backup_installed]
+    config[:bob_backup_installed] = true
+    config.on(:startup) { BobBackup.start_checks }
+  end
 end
