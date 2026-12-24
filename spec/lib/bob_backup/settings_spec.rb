@@ -3,6 +3,13 @@
 RSpec.describe BobBackup::Settings, :backup do
   let(:env) { backup_env }
 
+  # The first is the example in age's own manual, the second was made with age 1.4.0 and its
+  # private key was thrown away.
+  let(:public_keys) do
+    ['age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p',
+     Rails.root.join('spec/fixtures/age_post_quantum_public_key.txt').read.strip]
+  end
+
   it 'is off when none of the five settings is there' do
     settings = described_class.new({ 'AWS_ACCESS_KEY_ID' => 'example' })
 
@@ -26,12 +33,17 @@ RSpec.describe BobBackup::Settings, :backup do
     end
   end
 
-  it 'refuses a recipient that is not an age public key' do
-    key = env['BOB_BACKUP_RECIPIENT']
-    typo = key.sub(/.\z/) { |char| char == 'q' ? 'p' : 'q' }
-    secret_key = File.readlines(BackupHelper::KEY_FILE).last.strip
+  it 'accepts both kinds of age public key' do
+    public_keys.each { |key| expect(described_class.new(env.merge('BOB_BACKUP_RECIPIENT' => key))).to be_on }
+  end
 
-    ['age1', typo, "#{key}q", key.upcase, "#{key}\n-o", 'ssh-ed25519 AAAA', secret_key].each do |recipient|
+  it 'refuses a recipient that is not an age public key' do
+    secret_key = File.readlines(BackupHelper::KEY_FILE).last.strip
+    wrong = public_keys.flat_map do |key|
+      [key.sub(/.\z/) { |char| char == 'q' ? 'p' : 'q' }, "#{key}q", key.chop, key.upcase, "#{key}\n-o"]
+    end
+
+    ['age1', 'ssh-ed25519 AAAA', secret_key, *wrong].each do |recipient|
       settings = described_class.new(env.merge('BOB_BACKUP_RECIPIENT' => recipient))
 
       expect([settings.on?, settings.invalid]).to eq([false, ['BOB_BACKUP_RECIPIENT']])

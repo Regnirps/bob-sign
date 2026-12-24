@@ -14,7 +14,8 @@ module BobBackup
 
     BECH32_CHARS = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l'
     BECH32_GENERATOR = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3].freeze
-    RECIPIENT_REGEXP = /\Aage1[#{BECH32_CHARS}]{58}\z/
+    # The two kinds age-keygen makes: X25519 (up to age 1.3) and post-quantum (from age 1.4).
+    RECIPIENT_REGEXP = /\A(?:(age)1([#{BECH32_CHARS}]{58})|(age1pq)1([#{BECH32_CHARS}]{1952}))\z/
 
     def initialize(env = ENV)
       @values = NAMES.index_with { |name| env[name]&.strip }
@@ -51,11 +52,12 @@ module BobBackup
     # An age public key is Bech32 text (BIP 173), whose last six characters are a check on
     # the rest, so a mistyped key is caught here and not by a failed copy.
     def age_public_key?(text)
-      return false unless text.match?(RECIPIENT_REGEXP)
+      kind, data = RECIPIENT_REGEXP.match(text)&.captures&.compact
 
-      prefix = 'age'.bytes
-      values = prefix.map { |byte| byte >> 5 } + [0] + prefix.map { |byte| byte & 31 } +
-               text.delete_prefix('age1').chars.map { |char| BECH32_CHARS.index(char) }
+      return false unless kind
+
+      values = kind.bytes.map { |byte| byte >> 5 } + [0] + kind.bytes.map { |byte| byte & 31 } +
+               data.chars.map { |char| BECH32_CHARS.index(char) }
 
       values.reduce(1) { |sum, value| bech32_step(sum, value) } == 1
     end
