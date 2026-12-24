@@ -53,7 +53,7 @@ ENV OPENSSL_CONF=/etc/openssl_legacy.cnf
 WORKDIR /app
 
 RUN apk upgrade --no-cache ca-certificates-bundle busybox busybox-binsh ssl_client && \
-    apk add --no-cache libpq vips redis onnxruntime leptonica jemalloc font-liberation font-carlito && \
+    apk add --no-cache libpq vips redis onnxruntime leptonica jemalloc font-liberation font-carlito postgresql18-client age && \
     rm -f /usr/bin/onnx_test_runner /usr/bin/onnxruntime_test
 
 RUN addgroup -g 2000 docuseal && adduser -u 2000 -G docuseal -s /bin/sh -D -h /home/docuseal docuseal
