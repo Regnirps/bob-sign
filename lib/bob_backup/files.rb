@@ -53,7 +53,8 @@ module BobBackup
       from = 0
 
       loop do
-        batch = blobs.where('id > ?', from).select(:id, :key, :checksum, :byte_size).to_a
+        # Active Storage can't load a blob without its service_name.
+        batch = blobs.where('id > ?', from).select(:id, :key, :checksum, :byte_size, :service_name).to_a
 
         break if batch.empty?
 
