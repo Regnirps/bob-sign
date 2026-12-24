@@ -48,8 +48,6 @@ class BobBackupRun < ApplicationRecord
                   started_at: now, heartbeat_at: now)
         end
       end
-    rescue ActiveRecord::RecordNotUnique
-      nil
     end
 
     # Ends runs whose worker stopped or took too long.

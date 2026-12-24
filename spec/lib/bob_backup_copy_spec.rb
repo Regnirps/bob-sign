@@ -341,6 +341,7 @@ RSpec.describe BobBackup, :backup do
       File.delete(path_of(blobs[0]))
       File.write(path_of(blobs[1]), 'x' * 3000)
       File.write(path_of(blobs[2]), 'short')
+      blobs[2].update_columns(checksum: nil) # Then only its size can tell.
 
       described_class.perform
 
@@ -411,6 +412,7 @@ RSpec.describe BobBackup, :backup do
       described_class.perform
 
       expect(run).to have_attributes(state: 'failed', reason: 'timed_out')
+      expect(logged.last).to eq('BobBackup: run stopped, it was ended by the check')
     end
 
     it 'has its programs ended by the next heartbeat' do
