@@ -318,7 +318,7 @@ RSpec.describe BobBackup, :backup do
 
       ActiveStorage::Blob.update_all(service_name: 'test')
       BobBackupRun.delete_all
-      allow(ActiveStorage::Blob).to receive(:service).and_return(Struct.new(:name).new(:aws_s3))
+      allow(ActiveStorage::Blob).to receive(:service).and_return(Struct.new(:name).new(:test))
       described_class.perform
       expect(BobBackupRun.sole.reason).to eq('unsupported_storage')
 

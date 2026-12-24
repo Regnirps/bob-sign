@@ -13,17 +13,15 @@ module BobBackup
 
     attr_reader :copied, :bytes, :missing, :damaged
 
+    # Every file has to be on the one local disk. Other services are only compared by name:
+    # setting one up could look for a login over the network.
     def self.check_storage!
-      names = ActiveStorage::Blob.distinct.pluck(:service_name) | [ActiveStorage::Blob.service.name.to_s]
+      disk = ActiveStorage::Blob.service
+      elsewhere = ActiveStorage::Blob.where.not(service_name: disk.name.to_s)
 
-      raise Failed, 'unsupported_storage' unless names.all? { |name| disk?(name) }
-    end
+      return if disk.instance_of?(ActiveStorage::Service::DiskService) && !elsewhere.exists?
 
-    # A service that is not in the settings any more, or can't be set up, is not the disk.
-    def self.disk?(name)
-      ActiveStorage::Blob.services.fetch(name).instance_of?(ActiveStorage::Service::DiskService)
-    rescue StandardError, LoadError
-      false
+      raise Failed, 'unsupported_storage'
     end
 
     def initialize
@@ -55,7 +53,7 @@ module BobBackup
       from = 0
 
       loop do
-        batch = blobs.where('id > ?', from).select(:id, :key, :checksum, :byte_size, :service_name).to_a
+        batch = blobs.where('id > ?', from).select(:id, :key, :checksum, :byte_size).to_a
 
         break if batch.empty?
 
@@ -91,7 +89,7 @@ module BobBackup
     end
 
     def add(tar, blob, again: false)
-      service = ActiveStorage::Blob.services.fetch(blob.service_name)
+      service = ActiveStorage::Blob.service
       path = service.path_for(blob.key)
 
       File.open(path, 'rb') do |file|
@@ -129,7 +127,7 @@ module BobBackup
     end
 
     def whole?(blob)
-      path = ActiveStorage::Blob.services.fetch(blob.service_name).path_for(blob.key)
+      path = ActiveStorage::Blob.service.path_for(blob.key)
 
       matches?(blob, File.size(path), Digest::MD5.file(path).base64digest)
     rescue Errno::ENOENT
