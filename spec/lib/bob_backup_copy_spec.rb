@@ -70,6 +70,17 @@ RSpec.describe BobBackup, :backup do
     Gem::Package::TarReader.new(StringIO.new(decrypt('files.tar.age'))).to_h { |file| [file.full_name, file.read] }
   end
 
+  # What a database restart does to the app: every connection it has open is dead.
+  def drop_connections
+    pool = ActiveRecord::Base.connection_pool
+    own = pool.checkout
+    own.execute('SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity ' \
+                'WHERE datname = current_database() AND pid <> pg_backend_pid()')
+  ensure
+    pool.remove(own)
+    own.disconnect!
+  end
+
   def running_programs
     Dir['/proc/[0-9]*'].count do |process|
       File.read("#{process}/status")[/^PPid:\s+(\d+)/, 1].to_i == Process.pid &&
@@ -173,6 +184,54 @@ RSpec.describe BobBackup, :backup do
       expect(names.first).to include('PGPASSWORD', 'PGDATABASE')
       expect(names.first - BobBackup::Database::ENV_NAMES.values).to eq(['PATH'])
       expect(names.last).to eq(['PATH'])
+    end
+
+    it 'keeps what the programs print out of the output of the app' do
+      %w[pg_dump age].each { |name| replace_program(name, 'echo example-secret >&2; exec "$REAL" "$@"') }
+
+      expect { described_class.perform }.not_to output(/example-secret/).to_stderr_from_any_process
+      expect(run.state).to eq('succeeded')
+    end
+
+    it 'sends only to the Amazon host, whatever endpoint the AWS settings of the app name' do
+      other_hosts = []
+      stub_request(:any, /other-store/).to_return do |request|
+        other_hosts << request.uri.host
+        bucket.answer(request)
+      end
+
+      with_env('AWS_ENDPOINT_URL' => 'https://other-store.example.com',
+               'AWS_ENDPOINT_URL_S3' => 'https://s3.other-store.example.com') { described_class.perform }
+
+      expect(run.state).to eq('succeeded')
+      expect(bucket.objects.size).to eq(3)
+      expect(other_hosts).to be_empty
+    end
+
+    # The answer is the one the SDK looks for (s3_signer.rb in aws-sdk-s3 1.218.0, read on 2026-12-24).
+    it 'prints nothing about the bucket when the region is wrong' do
+      wrong = stub_request(:any, /us-east-2/)
+              .to_return(status: 400, headers: { 'x-amz-bucket-region' => 'us-west-2' })
+
+      expect { with_env('BOB_BACKUP_REGION' => 'us-east-2') { described_class.perform } }
+        .not_to output(/example-bucket/).to_stderr_from_any_process
+      expect(wrong).to have_been_requested
+      expect(run.state).to eq('succeeded')
+    ensure
+      Aws::S3.bucket_region_cache.clear
+    end
+
+    # In a thread of its own, as in Sidekiq, so it starts without a connection. Rails trusts a
+    # connection used in the last 2 seconds without a look, and a real upload takes longer.
+    it 'goes on after a database restart while the files and the manifest are sent' do
+      allow_any_instance_of(ActiveRecord::ConnectionAdapters::PostgreSQLAdapter)
+        .to receive(:verify_timeout).and_return(0)
+      bucket.on(:part) { |key| drop_connections unless key.include?('database.dump') }
+
+      Thread.new { described_class.perform }.join
+
+      expect(run).to have_attributes(state: 'succeeded', reason: nil)
+      expect(bucket.objects.size).to eq(3)
     end
   end
 

@@ -43,7 +43,9 @@ module BobBackup
       raise Failed, reason
     end
 
-    # The app's own AWS_* settings are for its file storage and are not used here.
+    # The app's own AWS_* settings are for its file storage and are not used here. The logger
+    # throws everything away: with none, the SDK prints a warning that names the bucket when
+    # the region is wrong.
     def client
       @client ||= begin
         require 'aws-sdk-s3'
@@ -54,7 +56,7 @@ module BobBackup
           ignore_configured_endpoint_urls: true,
           http_open_timeout: 15,
           http_read_timeout: 60,
-          logger: nil
+          logger: Logger.new(nil)
         )
       end
     end

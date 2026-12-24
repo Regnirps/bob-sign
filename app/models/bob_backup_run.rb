@@ -38,10 +38,12 @@ class BobBackupRun < ApplicationRecord
     end
 
     # Starts a run if every limit still allows it, else returns nil. The lock comes first,
-    # in its own statement, so a second caller reads what the first one saved.
+    # in its own statement, so a second caller reads what the first one saved. with_connection
+    # gives this transaction's own connection and doesn't keep it after the claim: a run lasts
+    # for hours, and a kept connection wouldn't come back after a database restart.
     def claim(now = Time.current)
       transaction(requires_new: true) do
-        connection.execute("SELECT pg_advisory_xact_lock(#{CLAIM_LOCK})")
+        with_connection { |connection| connection.execute("SELECT pg_advisory_xact_lock(#{CLAIM_LOCK})") }
 
         if due?(now)
           create!(id: SecureRandom.uuid, token: SecureRandom.hex(16), month: month_of(now), state: RUNNING,

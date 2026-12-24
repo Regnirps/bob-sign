@@ -4,7 +4,7 @@
 # request. It answers only the five calls the backup may make; anything else fails the
 # example. Shapes and rules are from the Amazon S3 API Reference (GetObjectLockConfiguration,
 # CreateMultipartUpload, UploadPart, CompleteMultipartUpload, AbortMultipartUpload; read
-# through the API model of aws-sdk-s3 1.218.0): a part whose checksum doesn't match is
+# through the API model of aws-sdk-s3 1.218.0, on 2026-12-24): a part whose checksum doesn't match is
 # refused, and an object exists only once its upload is completed.
 class BackupBucket
   LOCKED = '<Rule><DefaultRetention><Mode>COMPLIANCE</Mode><Days>365</Days></DefaultRetention></Rule>'
